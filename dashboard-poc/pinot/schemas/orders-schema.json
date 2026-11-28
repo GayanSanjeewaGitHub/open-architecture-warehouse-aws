@@ -1,0 +1,21 @@
+{
+  "schemaName": "orders",
+  "primaryKeyColumns": ["order_id"],
+  "dimensionFieldSpecs": [
+    { "name": "order_id", "dataType": "STRING" },
+    { "name": "customer_id", "dataType": "INT" },
+    { "name": "product_id", "dataType": "INT" },
+    { "name": "status", "dataType": "STRING" }
+  ],
+  "metricFieldSpecs": [
+    { "name": "quantity", "dataType": "INT" }
+  ],
+  "dateTimeFieldSpecs": [
+    {
+      "name": "event_ts",
+      "dataType": "TIMESTAMP",
+      "format": "1:MILLISECONDS:EPOCH",
+      "granularity": "1:MILLISECONDS"
+    }
+  ]
+}

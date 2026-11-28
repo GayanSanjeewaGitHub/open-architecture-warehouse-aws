@@ -1,0 +1,28 @@
+executionFrameworkSpec:
+  name: 'standalone'
+  segmentGenerationJobRunnerClassName: 'org.apache.pinot.plugin.ingestion.batch.standalone.SegmentGenerationJobRunner'
+  segmentTarPushJobRunnerClassName: 'org.apache.pinot.plugin.ingestion.batch.standalone.SegmentTarPushJobRunner'
+jobType: SegmentCreationAndTarPush
+inputDirURI: '/pinot-data/data-exchange/products/rawdata/'
+outputDirURI: '/pinot-data/data-exchange/products/segments/'
+overwriteOutput: true
+pushJobSpec:
+  pushParallelism: 1
+  pushAttempts: 2
+  pushRetryIntervalMillis: 1000
+pinotFSSpecs:
+  - scheme: file
+    className: org.apache.pinot.spi.filesystem.LocalPinotFS
+recordReaderSpec:
+  dataFormat: 'csv'
+  className: 'org.apache.pinot.plugin.inputformat.csv.CSVRecordReader'
+  configClassName: 'org.apache.pinot.plugin.inputformat.csv.CSVRecordReaderConfig'
+  configs:
+    header: 'product_id,category,unit_price'
+    delimiter: ','
+tableSpec:
+  tableName: 'products'
+  schemaURI: 'http://pinot-controller:9000/tables/products/schema'
+  tableConfigURI: 'http://pinot-controller:9000/tables/products'
+pinotClusterSpecs:
+  - controllerURI: 'http://pinot-controller:9000'

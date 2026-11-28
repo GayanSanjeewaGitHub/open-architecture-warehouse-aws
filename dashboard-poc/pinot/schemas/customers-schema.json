@@ -1,0 +1,9 @@
+{
+  "schemaName": "customers",
+  "primaryKeyColumns": ["customer_id"],
+  "dimensionFieldSpecs": [
+    { "name": "customer_id", "dataType": "INT" },
+    { "name": "region", "dataType": "STRING" },
+    { "name": "tier", "dataType": "STRING" }
+  ]
+}

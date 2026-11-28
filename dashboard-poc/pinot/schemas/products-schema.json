@@ -1,0 +1,11 @@
+{
+  "schemaName": "products",
+  "primaryKeyColumns": ["product_id"],
+  "dimensionFieldSpecs": [
+    { "name": "product_id", "dataType": "INT" },
+    { "name": "category", "dataType": "STRING" }
+  ],
+  "metricFieldSpecs": [
+    { "name": "unit_price", "dataType": "DOUBLE" }
+  ]
+}

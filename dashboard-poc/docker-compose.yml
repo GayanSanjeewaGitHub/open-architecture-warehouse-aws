@@ -1,0 +1,87 @@
+name: warehouse-dashboard-poc
+
+networks:
+  warehouse-net:
+    driver: bridge
+
+services:
+  # --- Kafka (KRaft, no ZooKeeper needed for Kafka itself) ---
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: wd-kafka
+    networks: [warehouse-net]
+    ports:
+      - "29092:29092" # host-reachable listener for the Python simulator / local tools
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  # --- ZooKeeper, dedicated to Pinot's own cluster metadata (unrelated to Kafka, which is KRaft-only) ---
+  pinot-zookeeper:
+    image: zookeeper:3.9.2
+    container_name: wd-pinot-zk
+    networks: [warehouse-net]
+
+  pinot-controller:
+    image: apachepinot/pinot:1.6.0
+    container_name: wd-pinot-controller
+    command: StartController -zkAddress pinot-zookeeper:2181 -dataDir /data/controller
+    networks: [warehouse-net]
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./pinot:/pinot-data
+    depends_on: [pinot-zookeeper]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  pinot-broker:
+    image: apachepinot/pinot:1.6.0
+    container_name: wd-pinot-broker
+    command: StartBroker -zkAddress pinot-zookeeper:2181
+    networks: [warehouse-net]
+    ports:
+      - "8099:8099"
+    depends_on: [pinot-controller]
+
+  pinot-server:
+    image: apachepinot/pinot:1.6.0
+    container_name: wd-pinot-server
+    command: StartServer -zkAddress pinot-zookeeper:2181 -dataDir /data/server/index -segmentDir /data/server/segment
+    networks: [warehouse-net]
+    depends_on: [pinot-controller]
+
+  # --- Static/reference data source ---
+  postgres:
+    image: postgres:19
+    container_name: wd-postgres
+    networks: [warehouse-net]
+    environment:
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse
+      POSTGRES_DB: warehouse
+    ports:
+      - "5442:5432" # non-default host port to avoid clashing with any other local Postgres
+    volumes:
+      - ./postgres/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warehouse -d warehouse"]
+      interval: 5s
+      timeout: 5s
+      retries: 15

@@ -1,0 +1,4 @@
+simulator/.venv/
+pinot/data-exchange/*/rawdata/
+pinot/data-exchange/*/segments/
+node_modules/
