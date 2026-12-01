@@ -16,6 +16,10 @@
 	let lastUpdated = $state<number | null>(null);
 	let error = $state<string | null>(null);
 
+	function formatIST(ms: number): string {
+		return new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST';
+	}
+
 	async function refresh() {
 		try {
 			const res = await fetch('/api/stats');
@@ -44,7 +48,7 @@
 		{#if error}
 			<span class="err">stats unavailable: {error}</span>
 		{:else if lastUpdated}
-			last updated {new Date(lastUpdated).toLocaleTimeString()}
+			last updated {formatIST(lastUpdated)}
 		{/if}
 	</p>
 
@@ -92,7 +96,7 @@
 						<td>{o.product_id}</td>
 						<td>{o.status}</td>
 						<td>{o.quantity}</td>
-						<td>{new Date(o.event_ts).toLocaleTimeString()}</td>
+						<td>{formatIST(o.event_ts)}</td>
 					</tr>
 				{/each}
 			</tbody>

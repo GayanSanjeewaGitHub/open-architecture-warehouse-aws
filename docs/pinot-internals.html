@@ -1,0 +1,848 @@
+<title>Pinot Internals</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+  :root{
+    --bg:#0a1628;
+    --bg-raised:#0f2440;
+    --bg-card:#0c1d36;
+    --ink:#f4f7fb;
+    --ink-dim:#7e93b3;
+    --ink-faint:#4d6184;
+    --blue:#56c2f2;
+    --green:#7fe6a8;
+    --yellow:#f7c948;
+    --black:#040810;
+    --line:#1c3356;
+    --mono:'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+    --sans:'IBM Plex Sans', -apple-system, 'Segoe UI', sans-serif;
+  }
+
+  *{ box-sizing:border-box; }
+  html{ scroll-behavior:smooth; }
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:var(--sans); line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{ background:var(--yellow); color:var(--black); }
+
+  h1,h2,h3,h4{ font-family:var(--mono); font-weight:600; text-wrap:balance; margin:0; }
+  p{ margin:0; color:var(--ink-dim); max-width:62ch; }
+  a{ color:var(--blue); }
+  .mono{ font-family:var(--mono); }
+  .tab{ font-variant-numeric:tabular-nums; }
+
+  /* ---------- progress rail ---------- */
+  .rail{
+    position:fixed; left:0; top:0; bottom:0; width:64px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:18px; z-index:50; pointer-events:none;
+  }
+  .rail-tick{
+    width:8px; height:8px; border-radius:50%;
+    background:var(--ink-faint); transition:background .4s, box-shadow .4s, transform .4s;
+    pointer-events:auto; cursor:pointer; position:relative;
+  }
+  .rail-tick::after{
+    content:attr(data-label); position:absolute; left:20px; top:50%; transform:translateY(-50%);
+    font-family:var(--mono); font-size:11px; letter-spacing:.06em; color:var(--ink-faint);
+    white-space:nowrap; opacity:0; transition:opacity .25s;
+  }
+  .rail-tick:hover::after{ opacity:1; }
+  .rail-tick.active{
+    background:var(--yellow); transform:scale(1.5);
+    box-shadow:0 0 14px 2px rgba(247,201,72,.55);
+  }
+  .rail-tick.active::after{ color:var(--yellow); opacity:1; }
+  @media (max-width: 860px){ .rail{ display:none; } }
+
+  /* ---------- shell / sections ---------- */
+  .wrap{ max-width:1180px; margin:0 auto; padding:0 32px; }
+  main{ padding-left:64px; }
+  @media (max-width: 860px){ main{ padding-left:0; } }
+
+  section.act{
+    padding:120px 0 100px;
+    border-top:1px solid var(--line);
+    opacity:0; transform:translateY(24px);
+    transition:opacity .7s ease, transform .7s ease;
+  }
+  section.act.in{ opacity:1; transform:translateY(0); }
+  section.act:first-of-type{ border-top:none; }
+
+  .eyebrow{
+    font-family:var(--mono); font-size:12px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--yellow); display:flex; align-items:center; gap:10px; margin-bottom:18px;
+  }
+  .eyebrow::before{ content:''; width:28px; height:1px; background:var(--yellow); display:inline-block; }
+  h2.act-title{ font-size:clamp(28px,3.4vw,42px); color:var(--ink); max-width:16ch; }
+  .act-thesis{ margin-top:18px; font-size:17px; max-width:58ch; }
+  .act-thesis strong{ color:var(--ink); font-weight:600; }
+
+  .diagram-frame{
+    margin-top:48px; background:var(--bg-card); border:1px solid var(--line);
+    border-radius:10px; padding:28px 28px 20px; overflow-x:auto;
+  }
+  .diagram-frame svg{ display:block; margin:0 auto; max-width:100%; height:auto; }
+  figcaption{
+    margin-top:16px; font-size:13.5px; color:var(--ink-dim); font-family:var(--sans);
+    border-top:1px dashed var(--line); padding-top:14px;
+  }
+  figure{ margin:0; }
+
+  svg text{ font-family:var(--mono); fill:currentColor; }
+  .lbl-sans{ font-family:var(--sans) !important; }
+  .box{ fill:var(--bg-raised); stroke:var(--ink-faint); stroke-width:1.5; }
+  .box-blue{ stroke:var(--blue); }
+  .box-green{ stroke:var(--green); }
+  .box-yellow{ stroke:var(--yellow); }
+  .node-title{ font-size:13px; font-weight:600; fill:var(--ink); }
+  .node-sub{ font-size:10.5px; fill:var(--ink-dim); }
+  .arrow-lbl{ font-size:10.5px; fill:var(--ink-dim); }
+  .flow-line{ stroke:var(--ink-faint); stroke-width:1.5; fill:none; }
+  .flow-line-green{ stroke:var(--green); }
+  .flow-line-blue{ stroke:var(--blue); }
+  .flow-line-yellow{ stroke:var(--yellow); }
+  .dash-flow{ stroke-dasharray:6 6; animation:dashmove 1.1s linear infinite; }
+  @keyframes dashmove{ to{ stroke-dashoffset:-24; } }
+
+  .pulse-dot{ animation:pulseDot 2.4s ease-in-out infinite; }
+  @keyframes pulseDot{
+    0%,100%{ r:4; opacity:.5; } 50%{ r:6; opacity:1; }
+  }
+  .glow-box{ animation:glowBox 3s ease-in-out infinite; }
+  @keyframes glowBox{
+    0%,100%{ filter:drop-shadow(0 0 0px transparent); }
+    50%{ filter:drop-shadow(0 0 8px var(--glow, var(--yellow))); }
+  }
+
+  .step-chip{
+    fill:var(--black); stroke:var(--yellow); stroke-width:1.5;
+  }
+  .step-num{ font-size:12px; font-weight:700; fill:var(--yellow); }
+  .seq-step{ opacity:.25; }
+  .seq-step.active{ opacity:1; }
+  .seq-step .step-chip, .seq-step .seq-arrow{ transition:opacity .3s; }
+
+  /* legend chips */
+  .legend{ display:flex; flex-wrap:wrap; gap:18px; margin-top:22px; font-family:var(--mono); font-size:12px; color:var(--ink-dim); }
+  .legend span{ display:inline-flex; align-items:center; gap:7px; }
+  .swatch{ width:11px; height:11px; border-radius:3px; display:inline-block; }
+
+  /* callout */
+  .callout{
+    margin-top:22px; border-left:3px solid var(--yellow); background:rgba(247,201,72,.07);
+    padding:14px 18px; border-radius:0 8px 8px 0; font-size:14px; color:var(--ink);
+  }
+  .callout b{ color:var(--yellow); }
+
+  /* two-col */
+  .cols{ display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:48px; }
+  @media (max-width:760px){ .cols{ grid-template-columns:1fr; } }
+  .col-frame{ background:var(--bg-card); border:1px solid var(--line); border-radius:10px; padding:22px; }
+  .col-frame h4{ font-size:14px; color:var(--ink); margin-bottom:4px; }
+  .col-frame .tag{ font-size:11px; letter-spacing:.08em; text-transform:uppercase; }
+  .tag-green{ color:var(--green); }
+  .tag-blue{ color:var(--blue); }
+
+  /* hero */
+  .hero{
+    min-height:92vh; display:flex; flex-direction:column; justify-content:center;
+    position:relative; overflow:hidden; padding:0 32px;
+  }
+  .hero-bg{ position:absolute; inset:0; z-index:0; opacity:.55; }
+  .hero-content{ position:relative; z-index:1; max-width:900px; margin:0 auto; text-align:left; width:100%; }
+  .hero .eyebrow{ justify-content:flex-start; }
+  .hero h1{ font-size:clamp(40px,6vw,74px); line-height:1.04; letter-spacing:-.01em; }
+  .hero h1 .accent{ color:var(--green); }
+  .hero p.sub{ margin-top:24px; font-size:18px; max-width:56ch; }
+  .hero .meta-row{ margin-top:40px; display:flex; gap:28px; flex-wrap:wrap; font-family:var(--mono); font-size:12px; color:var(--ink-faint); letter-spacing:.04em; }
+  .hero .meta-row b{ color:var(--ink); }
+  .scrolldown{
+    position:absolute; bottom:36px; left:32px; font-family:var(--mono); font-size:11px;
+    color:var(--ink-faint); display:flex; align-items:center; gap:8px; letter-spacing:.08em;
+  }
+  .scrolldown .chev{ animation:chevbounce 1.6s ease-in-out infinite; }
+  @keyframes chevbounce{ 0%,100%{ transform:translateY(0);} 50%{ transform:translateY(5px);} }
+
+  footer{ padding:60px 0 100px; border-top:1px solid var(--line); }
+  footer p{ font-size:13px; }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation:none !important; transition:none !important; }
+  }
+</style>
+
+<div class="rail" id="rail">
+  <div class="rail-tick" data-target="hero" data-label="COVER"></div>
+  <div class="rail-tick" data-target="act1" data-label="ACT I · PIPELINE"></div>
+  <div class="rail-tick" data-target="act2" data-label="ACT II · STORAGE"></div>
+  <div class="rail-tick" data-target="act3" data-label="ACT III · QUERY PATH"></div>
+  <div class="rail-tick" data-target="act4" data-label="ACT IV · HA TOPOLOGY"></div>
+  <div class="rail-tick" data-target="act5" data-label="ACT V · END TO END"></div>
+</div>
+
+<main>
+<section class="hero" id="hero">
+  <svg class="hero-bg" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <path id="heroPath1" d="M -50 120 C 250 50, 450 250, 700 160 S 1100 60, 1300 180" />
+      <path id="heroPath2" d="M -50 380 C 300 320, 500 480, 760 400 S 1150 320, 1300 420" />
+      <path id="heroPath3" d="M -50 560 C 280 620, 520 460, 780 560 S 1100 640, 1300 540" />
+    </defs>
+    <use href="#heroPath1" class="flow-line" stroke="var(--blue)" stroke-opacity=".35"/>
+    <use href="#heroPath2" class="flow-line" stroke="var(--green)" stroke-opacity=".35"/>
+    <use href="#heroPath3" class="flow-line" stroke="var(--yellow)" stroke-opacity=".3"/>
+    <circle r="4" fill="var(--blue)"><animateMotion dur="7s" repeatCount="indefinite"><mpath href="#heroPath1"/></animateMotion></circle>
+    <circle r="4" fill="var(--blue)"><animateMotion dur="7s" begin="-3.5s" repeatCount="indefinite"><mpath href="#heroPath1"/></animateMotion></circle>
+    <circle r="4" fill="var(--green)"><animateMotion dur="8.5s" repeatCount="indefinite"><mpath href="#heroPath2"/></animateMotion></circle>
+    <circle r="4" fill="var(--green)"><animateMotion dur="8.5s" begin="-4.2s" repeatCount="indefinite"><mpath href="#heroPath2"/></animateMotion></circle>
+    <circle r="3.5" fill="var(--yellow)"><animateMotion dur="9.5s" repeatCount="indefinite"><mpath href="#heroPath3"/></animateMotion></circle>
+  </svg>
+  <div class="hero-content">
+    <div class="eyebrow">WAREHOUSE DASHBOARD POC · APACHE PINOT 1.6.0</div>
+    <h1>Inside the <span class="accent">query</span>,<br/>from byte to broker.</h1>
+    <p class="sub">Five acts, most granular first and last: the open-source pipeline this project sits inside, how Pinot actually stores a row on disk, the exact hop-by-hop sequence a query takes, the production HA topology we deployed on <span class="mono">kind</span>, and the full end-to-end flow connecting all of it.</p>
+    <div class="meta-row">
+      <span><b>5</b> acts</span>
+      <span><b>10</b> pods, 5 kind nodes</span>
+      <span><b>4</b> Pinot servers · <b>2</b> brokers</span>
+      <span>segment format <b>V3</b></span>
+    </div>
+  </div>
+  <div class="scrolldown">SCROLL <span class="chev">↓</span></div>
+</section>
+
+<!-- ============================================================ ACT I -->
+<section class="act" id="act1">
+<div class="wrap">
+  <div class="eyebrow">ACT I — HIGH LEVEL</div>
+  <h2 class="act-title">The open-source-first pipeline</h2>
+  <p class="act-thesis">Before zooming into Pinot, the shape it sits inside: data moves through ten stages between source and dashboard. <strong>Two of them are AWS-named and still not lock-in</strong> — the rest are open-source by default.</p>
+
+  <div class="diagram-frame">
+    <figure>
+      <svg viewBox="0 0 1400 300" role="img" aria-label="Ten-stage pipeline from sources through CDC, Kafka, S3, Iceberg, catalog, Trino and Pinot, to BI and dashboards">
+        <defs>
+          <marker id="arrowDim" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ink-faint)"/></marker>
+          <marker id="arrowGreen" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--green)"/></marker>
+        </defs>
+        <!-- stage boxes -->
+        <g font-size="13">
+          <!-- 1 Sources -->
+          <rect class="box" x="10" y="100" width="108" height="64" rx="8"/>
+          <text x="64" y="128" class="node-title lbl-sans" text-anchor="middle">Sources</text>
+          <text x="64" y="144" class="node-sub lbl-sans" text-anchor="middle">OLTP / events</text>
+
+          <!-- 2 CDC -->
+          <rect class="box box-blue" x="158" y="100" width="108" height="64" rx="8"/>
+          <text x="212" y="124" class="node-title" text-anchor="middle">Debezium</text>
+          <text x="212" y="140" class="node-sub lbl-sans" text-anchor="middle">CDC 🟢</text>
+          <text x="212" y="153" class="node-sub lbl-sans" text-anchor="middle">step 2</text>
+
+          <!-- 3 Kafka -->
+          <rect class="box box-green" x="306" y="100" width="108" height="64" rx="8"/>
+          <text x="360" y="124" class="node-title" text-anchor="middle">Kafka</text>
+          <text x="360" y="140" class="node-sub lbl-sans" text-anchor="middle">streaming 🟢</text>
+          <text x="360" y="153" class="node-sub lbl-sans" text-anchor="middle">step 3</text>
+
+          <!-- 4 S3 -->
+          <rect class="box box-blue" x="454" y="100" width="108" height="64" rx="8"/>
+          <text x="508" y="124" class="node-title" text-anchor="middle">S3 API</text>
+          <text x="508" y="140" class="node-sub lbl-sans" text-anchor="middle">commodity 🔵</text>
+          <text x="508" y="153" class="node-sub lbl-sans" text-anchor="middle">step 4</text>
+
+          <!-- 5 Iceberg -->
+          <rect class="box box-blue" x="602" y="100" width="108" height="64" rx="8"/>
+          <text x="656" y="124" class="node-title" text-anchor="middle">Iceberg</text>
+          <text x="656" y="140" class="node-sub lbl-sans" text-anchor="middle">table fmt 🟢</text>
+          <text x="656" y="153" class="node-sub lbl-sans" text-anchor="middle">step 5</text>
+
+          <!-- 6 Catalog -->
+          <rect class="box box-blue" x="750" y="100" width="118" height="64" rx="8"/>
+          <text x="809" y="124" class="node-title" text-anchor="middle">Catalog</text>
+          <text x="809" y="140" class="node-sub lbl-sans" text-anchor="middle">Hive/REST 🟢</text>
+          <text x="809" y="153" class="node-sub lbl-sans" text-anchor="middle">step 6</text>
+
+          <!-- 7 Trino -->
+          <rect class="box box-blue" x="908" y="40" width="108" height="64" rx="8"/>
+          <text x="962" y="64" class="node-title" text-anchor="middle">Trino</text>
+          <text x="962" y="80" class="node-sub lbl-sans" text-anchor="middle">batch 🟢</text>
+          <text x="962" y="93" class="node-sub lbl-sans" text-anchor="middle">step 7</text>
+
+          <!-- 8 Pinot (the subject of acts 2-5) -->
+          <rect class="box box-green glow-box" style="--glow:var(--green)" x="908" y="160" width="108" height="64" rx="8"/>
+          <text x="962" y="184" class="node-title" text-anchor="middle">Pinot</text>
+          <text x="962" y="200" class="node-sub lbl-sans" text-anchor="middle">real-time 🟢</text>
+          <text x="962" y="213" class="node-sub lbl-sans" text-anchor="middle">→ acts II–V</text>
+
+          <!-- 9/10 BI -->
+          <rect class="box" x="1066" y="40" width="130" height="64" rx="8"/>
+          <text x="1131" y="68" class="node-title lbl-sans" text-anchor="middle">BI / ad-hoc SQL</text>
+          <text x="1066" y="160" width="130" height="64"/>
+          <rect class="box box-yellow" x="1066" y="160" width="130" height="64" rx="8"/>
+          <text x="1131" y="184" class="node-title lbl-sans" text-anchor="middle">Live dashboard</text>
+          <text x="1131" y="200" class="node-sub lbl-sans" text-anchor="middle">this POC</text>
+
+          <text x="1250" y="128" class="node-sub lbl-sans" text-anchor="middle">dbt-core</text>
+          <text x="1250" y="142" class="node-sub lbl-sans" text-anchor="middle">+ Airflow 🟢</text>
+          <text x="1250" y="156" class="node-sub lbl-sans" text-anchor="middle">(transform/orch,</text>
+          <text x="1250" y="169" class="node-sub lbl-sans" text-anchor="middle">feeds step 7)</text>
+        </g>
+        <!-- arrows -->
+        <g>
+          <line x1="118" y1="132" x2="156" y2="132" class="flow-line dash-flow" marker-end="url(#arrowDim)"/>
+          <line x1="266" y1="132" x2="304" y2="132" class="flow-line dash-flow" marker-end="url(#arrowDim)"/>
+          <line x1="414" y1="132" x2="452" y2="132" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+          <line x1="562" y1="132" x2="600" y2="132" class="flow-line dash-flow" marker-end="url(#arrowDim)"/>
+          <line x1="710" y1="132" x2="748" y2="132" class="flow-line dash-flow" marker-end="url(#arrowDim)"/>
+          <path d="M 868 132 L 888 132 L 888 72 L 906 72" class="flow-line dash-flow" fill="none" marker-end="url(#arrowDim)"/>
+          <path d="M 868 132 L 888 132 L 888 192 L 906 192" class="flow-line-green dash-flow" fill="none" marker-end="url(#arrowGreen)"/>
+          <line x1="360" y1="100" x2="360" y2="76" class="flow-line-green" marker-end="url(#arrowGreen)"/>
+          <path d="M 962 224 L 962 260 L 1096 260 L 1096 224" class="flow-line dash-flow" fill="none" marker-end="url(#arrowDim)"/>
+          <line x1="1016" y1="72" x2="1064" y2="72" class="flow-line" marker-end="url(#arrowDim)"/>
+          <line x1="1016" y1="192" x2="1064" y2="192" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+        </g>
+      </svg>
+      <figcaption>🟢 self-hosted open-source default &nbsp;·&nbsp; 🔵 vendor-named but interface-level commodity (swappable without a rewrite) &nbsp;·&nbsp; the Kafka event also branches straight into Pinot (green path) — it doesn't wait for the S3/Iceberg/Trino batch side.</figcaption>
+    </figure>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ ACT II -->
+<section class="act" id="act2">
+<div class="wrap">
+  <div class="eyebrow">ACT II — STORAGE</div>
+  <h2 class="act-title">How a row actually gets saved</h2>
+  <p class="act-thesis">Two production paths into the same on-disk format. <strong>REALTIME</strong> accumulates in memory and commits later; <strong>OFFLINE / Dimension</strong> is built immutable from the first byte.</p>
+
+  <div class="cols">
+    <div class="col-frame">
+      <div class="tag tag-green mono">REALTIME · orders</div>
+      <h4>streamed, committed later</h4>
+      <div class="diagram-frame" style="margin-top:16px; padding:18px;">
+        <svg viewBox="0 0 340 460" role="img" aria-label="Kafka event enters a mutable consuming segment in memory, then on flush threshold converts to an immutable V3 segment on disk">
+          <g font-size="12">
+            <rect class="box box-green" x="20" y="10" width="300" height="50" rx="8"/>
+            <text x="170" y="32" class="node-title" text-anchor="middle">Kafka topic: orders</text>
+            <text x="170" y="48" class="node-sub lbl-sans" text-anchor="middle">partition 0</text>
+
+            <rect class="box box-green" x="20" y="110" width="300" height="110" rx="8"/>
+            <text x="170" y="132" class="node-title" text-anchor="middle">consuming segment</text>
+            <text x="170" y="148" class="node-sub lbl-sans" text-anchor="middle">mutable · off-heap · append-only</text>
+            <circle cx="55" cy="175" r="4" class="pulse-dot" fill="var(--green)"/>
+            <text x="68" y="179" class="node-sub lbl-sans">new row appended</text>
+            <circle cx="55" cy="198" r="4" fill="var(--yellow)"/>
+            <text x="68" y="202" class="node-sub lbl-sans">PK→docId map: atomic flip on upsert</text>
+
+            <rect class="box box-yellow" x="20" y="250" width="300" height="34" rx="6"/>
+            <text x="170" y="272" class="node-title" text-anchor="middle">flush threshold hit (rows/time)</text>
+
+            <rect class="box box-blue" x="20" y="320" width="300" height="110" rx="8"/>
+            <text x="170" y="342" class="node-title" text-anchor="middle">committed segment — V3</text>
+            <text x="170" y="358" class="node-sub lbl-sans" text-anchor="middle">immutable · mmap'd · read lock-free</text>
+            <text x="170" y="378" class="node-sub lbl-sans" text-anchor="middle">on disk + pushed to deep store</text>
+            <text x="170" y="398" class="node-sub lbl-sans" text-anchor="middle">new consuming segment starts</text>
+          </g>
+          <line x1="170" y1="60" x2="170" y2="108" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+          <line x1="170" y1="220" x2="170" y2="248" class="flow-line-green" marker-end="url(#arrowGreen)"/>
+          <line x1="170" y1="284" x2="170" y2="318" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="col-frame">
+      <div class="tag tag-blue mono">OFFLINE · customers / products</div>
+      <h4>built immutable, replaced whole</h4>
+      <div class="diagram-frame" style="margin-top:16px; padding:18px;">
+        <svg viewBox="0 0 340 460" role="img" aria-label="Postgres snapshot exports to CSV, a batch ingestion job builds an immutable V3 segment, pushed with REFRESH semantics and replicated to every server">
+          <g font-size="12">
+            <rect class="box box-blue" x="20" y="10" width="300" height="50" rx="8"/>
+            <text x="170" y="32" class="node-title" text-anchor="middle">Postgres → CSV snapshot</text>
+            <text x="170" y="48" class="node-sub lbl-sans" text-anchor="middle">export_dimensions.py</text>
+
+            <rect class="box box-blue" x="20" y="110" width="300" height="80" rx="8"/>
+            <text x="170" y="132" class="node-title" text-anchor="middle">LaunchDataIngestionJob</text>
+            <text x="170" y="148" class="node-sub lbl-sans" text-anchor="middle">builds a complete segment</text>
+            <text x="170" y="164" class="node-sub lbl-sans" text-anchor="middle">from the full CSV, every run</text>
+
+            <rect class="box box-blue" x="20" y="240" width="300" height="90" rx="8"/>
+            <text x="170" y="262" class="node-title" text-anchor="middle">V3 segment — immutable</text>
+            <text x="170" y="278" class="node-sub lbl-sans" text-anchor="middle">segmentIngestionType: REFRESH</text>
+            <text x="170" y="294" class="node-sub lbl-sans" text-anchor="middle">whole-segment swap, no row merge</text>
+            <text x="170" y="310" class="node-sub lbl-sans" text-anchor="middle">(no upsert concept here at all)</text>
+
+            <rect class="box box-yellow" x="20" y="370" width="300" height="60" rx="8"/>
+            <text x="170" y="394" class="node-title" text-anchor="middle">replicated to every server</text>
+            <text x="170" y="410" class="node-sub lbl-sans" text-anchor="middle">"allservers" placement</text>
+          </g>
+          <line x1="170" y1="60" x2="170" y2="108" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+          <line x1="170" y1="190" x2="170" y2="238" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+          <line x1="170" y1="330" x2="170" y2="368" class="flow-line-yellow" marker-end="url(#arrowDim)"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="diagram-frame" style="margin-top:36px;">
+    <figure>
+      <svg viewBox="0 0 900 230" role="img" aria-label="Anatomy of a V3 segment directory: one packed columns.psf file plus an index map, metadata and creation info">
+        <g font-size="12">
+          <rect x="10" y="20" width="880" height="190" rx="10" class="box"/>
+          <text x="30" y="46" class="node-title">segment-directory/ <tspan class="node-sub lbl-sans">(one per segment, V3 format)</tspan></text>
+
+          <rect class="box box-green" x="30" y="66" width="340" height="120" rx="8"/>
+          <text x="200" y="92" class="node-title" text-anchor="middle">columns.psf</text>
+          <text x="60" y="114" class="node-sub lbl-sans">forward index (per column)</text>
+          <text x="60" y="132" class="node-sub lbl-sans">dictionary encoding</text>
+          <text x="60" y="150" class="node-sub lbl-sans">inverted / range / text / star-tree*</text>
+          <text x="60" y="168" class="node-sub lbl-sans">* star-tree not allowed on upsert tables</text>
+
+          <rect class="box box-blue" x="390" y="66" width="200" height="50" rx="8"/>
+          <text x="490" y="86" class="node-title" text-anchor="middle">index_map</text>
+          <text x="490" y="102" class="node-sub lbl-sans" text-anchor="middle">byte offsets into columns.psf</text>
+
+          <rect class="box" x="390" y="126" width="200" height="60" rx="8"/>
+          <text x="490" y="146" class="node-title" text-anchor="middle">metadata.properties</text>
+          <text x="490" y="162" class="node-sub lbl-sans" text-anchor="middle">row count, cardinality,</text>
+          <text x="490" y="176" class="node-sub lbl-sans" text-anchor="middle">min/max, CRC</text>
+
+          <rect class="box" x="610" y="66" width="260" height="60" rx="8"/>
+          <text x="740" y="86" class="node-title" text-anchor="middle">creation.meta</text>
+          <text x="740" y="102" class="node-sub lbl-sans" text-anchor="middle">segment creation timestamp</text>
+
+          <rect class="box box-yellow" x="610" y="146" width="260" height="40" rx="8"/>
+          <text x="740" y="170" class="node-title" text-anchor="middle">loadMode: MMAP → page cache, not heap</text>
+        </g>
+      </svg>
+      <figcaption>Everything a segment needs lives in one packed file plus a small offset table — this single-file packing is exactly what makes a Dimension Table's per-key lookup cheap.</figcaption>
+    </figure>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ ACT III -->
+<section class="act" id="act3">
+<div class="wrap">
+  <div class="eyebrow">ACT III — INTERNAL SEQUENCE</div>
+  <h2 class="act-title">The query path, hop by hop</h2>
+  <p class="act-thesis">Every query lands on the <strong>Broker</strong> — never the Controller, never a Server directly. What happens next depends on whether the join can stay local.</p>
+
+  <div class="diagram-frame">
+    <figure>
+      <svg viewBox="0 0 900 560" role="img" aria-label="Sequence diagram: client to broker, broker scatters to three servers, servers execute locally, broker merges, response returns to client">
+        <g font-size="11.5">
+          <!-- lifelines -->
+          <g stroke="var(--line)" stroke-width="1.5">
+            <line x1="70" y1="60" x2="70" y2="520"/>
+            <line x1="260" y1="60" x2="260" y2="520"/>
+            <line x1="470" y1="60" x2="470" y2="520"/>
+            <line x1="620" y1="60" x2="620" y2="520"/>
+            <line x1="770" y1="60" x2="770" y2="520"/>
+          </g>
+          <rect class="box" x="20" y="24" width="100" height="36" rx="6"/><text x="70" y="47" text-anchor="middle" class="node-title lbl-sans">Client</text>
+          <rect class="box box-yellow" x="210" y="24" width="100" height="36" rx="6"/><text x="260" y="47" text-anchor="middle" class="node-title">Broker</text>
+          <rect class="box box-green" x="420" y="24" width="100" height="36" rx="6"/><text x="470" y="47" text-anchor="middle" class="node-title lbl-sans">Server A</text>
+          <rect class="box box-green" x="570" y="24" width="100" height="36" rx="6"/><text x="620" y="47" text-anchor="middle" class="node-title lbl-sans">Server B</text>
+          <rect class="box box-green" x="720" y="24" width="100" height="36" rx="6"/><text x="770" y="47" text-anchor="middle" class="node-title lbl-sans">Server C</text>
+        </g>
+
+        <g id="seqSteps" font-size="11">
+          <g class="seq-step" data-step="1">
+            <circle class="step-chip" cx="70" cy="90" r="13"/><text class="step-num" x="70" y="94" text-anchor="middle">1</text>
+            <line x1="83" y1="90" x2="257" y2="90" class="flow-line" marker-end="url(#arrowDim)"/>
+            <text x="170" y="82" class="arrow-lbl lbl-sans" text-anchor="middle">POST /query/sql</text>
+          </g>
+          <g class="seq-step" data-step="2">
+            <circle class="step-chip" cx="260" cy="130" r="13"/><text class="step-num" x="260" y="134" text-anchor="middle">2</text>
+            <text x="260" y="156" class="arrow-lbl lbl-sans" text-anchor="middle">parse SQL · consult routing table</text>
+            <text x="260" y="170" class="arrow-lbl lbl-sans" text-anchor="middle">(IdealState / ExternalView, from ZK)</text>
+          </g>
+          <g class="seq-step" data-step="3">
+            <circle class="step-chip" cx="260" cy="210" r="13"/><text class="step-num" x="260" y="214" text-anchor="middle">3</text>
+            <line x1="273" y1="210" x2="467" y2="210" class="flow-line-green" marker-end="url(#arrowGreen)"/>
+            <line x1="273" y1="222" x2="617" y2="222" class="flow-line-green" marker-end="url(#arrowGreen)"/>
+            <line x1="273" y1="234" x2="767" y2="234" class="flow-line-green" marker-end="url(#arrowGreen)"/>
+            <text x="470" y="202" class="arrow-lbl lbl-sans" text-anchor="middle">scatter — only to servers holding a relevant segment</text>
+          </g>
+          <g class="seq-step" data-step="4">
+            <circle class="step-chip" cx="470" cy="280" r="13"/><text class="step-num" x="470" y="284" text-anchor="middle">4</text>
+            <circle class="step-chip" cx="620" cy="280" r="13"/><text class="step-num" x="620" y="284" text-anchor="middle">4</text>
+            <circle class="step-chip" cx="770" cy="280" r="13"/><text class="step-num" x="770" y="284" text-anchor="middle">4</text>
+            <text x="620" y="306" class="arrow-lbl lbl-sans" text-anchor="middle">each: local filter → local join (if dim-table, no shuffle) → partial aggregate</text>
+          </g>
+          <g class="seq-step" data-step="5">
+            <line x1="467" y1="340" x2="273" y2="340" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+            <line x1="617" y1="352" x2="273" y2="352" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+            <line x1="767" y1="364" x2="273" y2="364" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+            <circle class="step-chip" cx="260" cy="400" r="13"/><text class="step-num" x="260" y="404" text-anchor="middle">5</text>
+            <text x="260" y="330" class="arrow-lbl lbl-sans" text-anchor="middle">partial results return</text>
+            <text x="260" y="426" class="arrow-lbl lbl-sans" text-anchor="middle">broker reduce: merge partials,</text>
+            <text x="260" y="440" class="arrow-lbl lbl-sans" text-anchor="middle">apply ORDER BY / LIMIT</text>
+          </g>
+          <g class="seq-step" data-step="6">
+            <circle class="step-chip" cx="70" cy="480" r="13"/><text class="step-num" x="70" y="484" text-anchor="middle">6</text>
+            <line x1="257" y1="480" x2="83" y2="480" class="flow-line" marker-end="url(#arrowDim)"/>
+            <text x="170" y="472" class="arrow-lbl lbl-sans" text-anchor="middle">final JSON result</text>
+          </g>
+        </g>
+      </svg>
+      <figcaption>Six hops, always. The <b style="color:var(--yellow)">Controller is not on this diagram</b> — it decided placement earlier and isn't touched per query (see Act IV).</figcaption>
+    </figure>
+  </div>
+
+  <div class="cols" style="margin-top:56px;">
+    <div class="col-frame">
+      <div class="tag tag-green mono">broadcast join</div>
+      <h4>our case: orders ⋈ customers</h4>
+      <div class="diagram-frame" style="margin-top:16px; padding:18px;">
+        <svg viewBox="0 0 320 220" role="img" aria-label="Dimension table fully replicated to every server lets the join happen locally with zero network exchange">
+          <g font-size="11">
+            <rect class="box box-green" x="10" y="20" width="90" height="70" rx="6"/>
+            <text x="55" y="48" class="node-title lbl-sans" text-anchor="middle">Server A</text>
+            <text x="55" y="64" class="node-sub lbl-sans" text-anchor="middle">orders shard</text>
+            <text x="55" y="78" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+
+            <rect class="box box-green" x="115" y="20" width="90" height="70" rx="6"/>
+            <text x="160" y="48" class="node-title lbl-sans" text-anchor="middle">Server B</text>
+            <text x="160" y="64" class="node-sub lbl-sans" text-anchor="middle">orders shard</text>
+            <text x="160" y="78" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+
+            <rect class="box box-green" x="220" y="20" width="90" height="70" rx="6"/>
+            <text x="265" y="48" class="node-title lbl-sans" text-anchor="middle">Server C</text>
+            <text x="265" y="64" class="node-sub lbl-sans" text-anchor="middle">orders shard</text>
+            <text x="265" y="78" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+
+            <text x="160" y="118" class="arrow-lbl lbl-sans" text-anchor="middle" fill="var(--green)">zero network exchange — each server already has what it needs</text>
+            <line x1="20" y1="140" x2="300" y2="140" class="flow-line-green" marker-end="url(#arrowGreen)"/>
+            <text x="160" y="170" class="node-title" text-anchor="middle">broker: merge only</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+    <div class="col-frame">
+      <div class="tag mono" style="color:var(--yellow)">shuffle join</div>
+      <h4>hypothetical: two large sharded tables</h4>
+      <div class="diagram-frame" style="margin-top:16px; padding:18px;">
+        <svg viewBox="0 0 320 220" role="img" aria-label="Two independently sharded tables require a network re-partition by join key before a local join can happen">
+          <g font-size="11">
+            <rect class="box box-yellow" x="10" y="20" width="90" height="46" rx="6"/>
+            <text x="55" y="40" class="node-title lbl-sans" text-anchor="middle">Server A</text>
+            <text x="55" y="56" class="node-sub lbl-sans" text-anchor="middle">orders + shipments</text>
+            <rect class="box box-yellow" x="115" y="20" width="90" height="46" rx="6"/>
+            <text x="160" y="40" class="node-title lbl-sans" text-anchor="middle">Server B</text>
+            <text x="160" y="56" class="node-sub lbl-sans" text-anchor="middle">orders + shipments</text>
+            <rect class="box box-yellow" x="220" y="20" width="90" height="46" rx="6"/>
+            <text x="265" y="40" class="node-title lbl-sans" text-anchor="middle">Server C</text>
+            <text x="265" y="56" class="node-sub lbl-sans" text-anchor="middle">orders + shipments</text>
+
+            <line x1="55" y1="66" x2="160" y2="100" class="flow-line-yellow dash-flow"/>
+            <line x1="265" y1="66" x2="160" y2="100" class="flow-line-yellow dash-flow"/>
+            <line x1="160" y1="66" x2="160" y2="100" class="flow-line-yellow dash-flow"/>
+            <text x="160" y="96" class="arrow-lbl lbl-sans" text-anchor="middle" fill="var(--yellow)">network exchange: hash-repartition by key</text>
+            <line x1="20" y1="150" x2="300" y2="150" class="flow-line" marker-end="url(#arrowDim)"/>
+            <text x="160" y="180" class="node-title" text-anchor="middle">broker: merge only (after local join)</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>Why this matters here:</b> the only reason <span class="mono">orders ⋈ customers ⋈ products</span> stays cheap at scale is the broadcast path on the left. If either dimension outgrew "replicate to every server," it would need the shuffle path on the right instead.
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ ACT IV -->
+<section class="act" id="act4">
+<div class="wrap">
+  <div class="eyebrow">ACT IV — PRODUCTION HA</div>
+  <h2 class="act-title">The topology we actually deployed</h2>
+  <p class="act-thesis">1 kind control-plane + 4 worker nodes. Every break point below is real — this is the <span class="mono">kubectl get pods -n warehouse</span> output from this project, not a hypothetical.</p>
+
+  <div class="diagram-frame">
+    <figure>
+      <svg viewBox="0 0 980 780" role="img" aria-label="HA topology: load balancer service in front of two broker pods, four server pods each on its own node, one controller, one zookeeper, feeding from kafka and postgres">
+        <g font-size="12">
+          <!-- client -->
+          <rect class="box" x="390" y="10" width="200" height="40" rx="8"/>
+          <text x="490" y="35" class="node-title lbl-sans" text-anchor="middle">SvelteKit backend (/api/stats)</text>
+
+          <!-- LB -->
+          <rect class="box box-yellow" x="360" y="80" width="260" height="56" rx="8"/>
+          <text x="490" y="104" class="node-title" text-anchor="middle">k8s Service: pinot-broker</text>
+          <text x="490" y="120" class="node-sub lbl-sans" text-anchor="middle">this IS the load balancer</text>
+
+          <!-- brokers -->
+          <rect class="box box-yellow" x="300" y="180" width="160" height="56" rx="8"/>
+          <text x="380" y="204" class="node-title lbl-sans" text-anchor="middle">broker pod ×1</text>
+          <text x="380" y="220" class="node-sub lbl-sans" text-anchor="middle">node: worker2</text>
+          <rect class="box box-yellow" x="520" y="180" width="160" height="56" rx="8"/>
+          <text x="600" y="204" class="node-title lbl-sans" text-anchor="middle">broker pod ×1</text>
+          <text x="600" y="220" class="node-sub lbl-sans" text-anchor="middle">node: worker</text>
+
+          <!-- 4 servers, each own node -->
+          <text x="490" y="280" class="node-sub lbl-sans" text-anchor="middle" fill="var(--ink-dim)">StatefulSet · replicas:4 · required anti-affinity (1 per node)</text>
+          <g>
+            <rect class="box box-green" x="60" y="300" width="200" height="90" rx="8"/>
+            <text x="160" y="324" class="node-title lbl-sans" text-anchor="middle">pinot-server-0</text>
+            <text x="160" y="340" class="node-sub lbl-sans" text-anchor="middle">node: worker2</text>
+            <text x="160" y="356" class="node-sub lbl-sans" text-anchor="middle">orders shard + dims(full)</text>
+            <text x="160" y="372" class="node-sub lbl-sans" text-anchor="middle">PVC 4Gi (local-path)</text>
+
+            <rect class="box box-green" x="280" y="300" width="200" height="90" rx="8"/>
+            <text x="380" y="324" class="node-title lbl-sans" text-anchor="middle">pinot-server-1</text>
+            <text x="380" y="340" class="node-sub lbl-sans" text-anchor="middle">node: worker3</text>
+            <text x="380" y="356" class="node-sub lbl-sans" text-anchor="middle">orders shard + dims(full)</text>
+            <text x="380" y="372" class="node-sub lbl-sans" text-anchor="middle">PVC 4Gi (local-path)</text>
+
+            <rect class="box box-green" x="500" y="300" width="200" height="90" rx="8"/>
+            <text x="600" y="324" class="node-title lbl-sans" text-anchor="middle">pinot-server-2</text>
+            <text x="600" y="340" class="node-sub lbl-sans" text-anchor="middle">node: worker4</text>
+            <text x="600" y="356" class="node-sub lbl-sans" text-anchor="middle">orders shard + dims(full)</text>
+            <text x="600" y="372" class="node-sub lbl-sans" text-anchor="middle">PVC 4Gi (local-path)</text>
+
+            <rect class="box box-green" x="720" y="300" width="200" height="90" rx="8"/>
+            <text x="820" y="324" class="node-title lbl-sans" text-anchor="middle">pinot-server-3</text>
+            <text x="820" y="340" class="node-sub lbl-sans" text-anchor="middle">node: worker</text>
+            <text x="820" y="356" class="node-sub lbl-sans" text-anchor="middle">orders shard + dims(full)</text>
+            <text x="820" y="372" class="node-sub lbl-sans" text-anchor="middle">PVC 4Gi (local-path)</text>
+          </g>
+
+          <!-- gap callout -->
+          <rect class="box" x="60" y="410" width="860" height="40" rx="8" stroke="var(--yellow)" stroke-dasharray="4 4"/>
+          <text x="490" y="434" class="node-sub lbl-sans" text-anchor="middle" fill="var(--yellow)">⚠ known gap: orders replicasPerPartition=1 → the 4 servers hold full dim copies, but orders itself isn't actually redundant yet</text>
+
+          <!-- controller -->
+          <rect class="box box-blue" x="390" y="480" width="200" height="56" rx="8"/>
+          <text x="490" y="504" class="node-title" text-anchor="middle">pinot-controller (×1)</text>
+          <text x="490" y="520" class="node-sub lbl-sans" text-anchor="middle">PVC 2Gi — bump to 3 for quorum HA</text>
+
+          <!-- zk -->
+          <rect class="box box-blue" x="390" y="570" width="200" height="56" rx="8"/>
+          <text x="490" y="594" class="node-title" text-anchor="middle">ZooKeeper (×1)</text>
+          <text x="490" y="610" class="node-sub lbl-sans" text-anchor="middle">bump to 3/5 for quorum HA</text>
+
+          <!-- kafka / postgres -->
+          <rect class="box box-green" x="150" y="660" width="220" height="56" rx="8"/>
+          <text x="260" y="684" class="node-title lbl-sans" text-anchor="middle">Kafka (×1, in-cluster)</text>
+          <text x="260" y="700" class="node-sub lbl-sans" text-anchor="middle">topic: orders</text>
+          <rect class="box box-blue" x="610" y="660" width="220" height="56" rx="8"/>
+          <text x="720" y="684" class="node-title lbl-sans" text-anchor="middle">Postgres (×1, in-cluster)</text>
+          <text x="720" y="700" class="node-sub lbl-sans" text-anchor="middle">customers, products</text>
+        </g>
+
+        <!-- connecting lines -->
+        <g>
+          <line x1="490" y1="50" x2="490" y2="78" class="flow-line" marker-end="url(#arrowDim)"/>
+          <line x1="470" y1="136" x2="400" y2="178" class="flow-line-yellow" marker-end="url(#arrowDim)"/>
+          <line x1="510" y1="136" x2="580" y2="178" class="flow-line-yellow" marker-end="url(#arrowDim)"/>
+          <line x1="380" y1="236" x2="250" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+          <line x1="430" y1="236" x2="430" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+          <line x1="560" y1="236" x2="590" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+          <line x1="600" y1="236" x2="760" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+          <line x1="490" y1="450" x2="490" y2="478" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+          <line x1="490" y1="536" x2="490" y2="568" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+          <path d="M 260 660 L 260 440 L 160 440 L 160 392" class="flow-line-green dash-flow" fill="none" marker-end="url(#arrowGreen)"/>
+          <path d="M 720 660 L 720 440 L 820 440 L 820 392" class="flow-line-blue dash-flow" fill="none" marker-end="url(#arrowDim)"/>
+        </g>
+      </svg>
+      <figcaption>k8s's own control-plane (API server, scheduler, etcd) is a separate thing entirely from "pinot-controller" above — it runs no Pinot pods and isn't drawn here.</figcaption>
+    </figure>
+  </div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:var(--yellow)"></span>stateless / routing tier</span>
+    <span><span class="swatch" style="background:var(--green)"></span>data-holding tier (replicated where it matters)</span>
+    <span><span class="swatch" style="background:var(--blue)"></span>control-plane / metadata tier</span>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ ACT V -->
+<section class="act" id="act5">
+<div class="wrap">
+  <div class="eyebrow">ACT V — MOST GRANULAR</div>
+  <h2 class="act-title">End to end, every hop</h2>
+  <p class="act-thesis">Both production paths from Acts I–IV, joined at the broker, rendered on the dashboard. Scroll right for the full width.</p>
+
+  <div class="diagram-frame" style="padding:28px 16px;">
+    <figure>
+      <svg viewBox="0 0 2000 620" role="img" aria-label="Full granular flow: simulator through Kafka to a consuming then committed segment on four replicated servers; Postgres through CSV and batch job to replicated dimension segments; both joined by the broker and served to the dashboard" style="min-width:1700px;">
+        <g font-size="11.5">
+
+          <!-- row 1: streaming path -->
+          <rect class="box box-green" x="10" y="30" width="150" height="56" rx="8"/>
+          <text x="85" y="54" class="node-title lbl-sans" text-anchor="middle">producer.py</text>
+          <text x="85" y="70" class="node-sub lbl-sans" text-anchor="middle">simulated stream, 0.05s tick</text>
+
+          <rect class="box box-green" x="200" y="30" width="150" height="56" rx="8"/>
+          <text x="275" y="54" class="node-title lbl-sans" text-anchor="middle">Kafka: orders</text>
+          <text x="275" y="70" class="node-sub lbl-sans" text-anchor="middle">1 partition</text>
+
+          <rect class="box box-green" x="390" y="30" width="170" height="56" rx="8"/>
+          <text x="475" y="54" class="node-title lbl-sans" text-anchor="middle">consuming segment</text>
+          <text x="475" y="70" class="node-sub lbl-sans" text-anchor="middle">mutable, in-memory, 1 server</text>
+
+          <rect class="box box-yellow" x="600" y="30" width="150" height="56" rx="8"/>
+          <text x="675" y="54" class="node-title lbl-sans" text-anchor="middle">flush threshold</text>
+          <text x="675" y="70" class="node-sub lbl-sans" text-anchor="middle">rows / time</text>
+
+          <rect class="box box-blue" x="790" y="30" width="190" height="56" rx="8"/>
+          <text x="885" y="54" class="node-title lbl-sans" text-anchor="middle">committed V3 segment</text>
+          <text x="885" y="70" class="node-sub lbl-sans" text-anchor="middle">immutable, mmap'd, on disk</text>
+
+          <!-- row 2: batch path -->
+          <rect class="box box-blue" x="10" y="140" width="150" height="56" rx="8"/>
+          <text x="85" y="164" class="node-title lbl-sans" text-anchor="middle">Postgres</text>
+          <text x="85" y="180" class="node-sub lbl-sans" text-anchor="middle">customers, products</text>
+
+          <rect class="box box-blue" x="200" y="140" width="150" height="56" rx="8"/>
+          <text x="275" y="164" class="node-title lbl-sans" text-anchor="middle">export_dimensions.py</text>
+          <text x="275" y="180" class="node-sub lbl-sans" text-anchor="middle">CSV snapshot</text>
+
+          <rect class="box box-blue" x="390" y="140" width="170" height="56" rx="8"/>
+          <text x="475" y="164" class="node-title lbl-sans" text-anchor="middle">LaunchDataIngestionJob</text>
+          <text x="475" y="180" class="node-sub lbl-sans" text-anchor="middle">manual batch run</text>
+
+          <rect class="box box-blue" x="600" y="140" width="190" height="56" rx="8"/>
+          <text x="695" y="164" class="node-title lbl-sans" text-anchor="middle">V3 dimension segment</text>
+          <text x="695" y="180" class="node-sub lbl-sans" text-anchor="middle">REFRESH, whole-segment swap</text>
+
+          <!-- row 3: 4 servers -->
+          <text x="490" y="235" class="node-sub lbl-sans" text-anchor="middle" fill="var(--ink-dim)">replicated to all 4 server pods (allservers placement) · one orders shard lives on just one of them today</text>
+          <g>
+            <rect class="box box-green" x="1020" y="30" width="160" height="150" rx="8"/>
+            <text x="1100" y="54" class="node-title lbl-sans" text-anchor="middle">Server 0</text>
+            <text x="1100" y="72" class="node-sub lbl-sans" text-anchor="middle">worker2</text>
+            <text x="1100" y="100" class="node-sub lbl-sans" text-anchor="middle">orders segment</text>
+            <text x="1100" y="116" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+            <text x="1100" y="132" class="node-sub lbl-sans" text-anchor="middle">+ products (full)</text>
+            <text x="1100" y="160" class="node-sub lbl-sans" text-anchor="middle" fill="var(--green)">local broadcast join</text>
+
+            <rect class="box box-green" x="1200" y="30" width="160" height="150" rx="8"/>
+            <text x="1280" y="54" class="node-title lbl-sans" text-anchor="middle">Server 1</text>
+            <text x="1280" y="72" class="node-sub lbl-sans" text-anchor="middle">worker3</text>
+            <text x="1280" y="116" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+            <text x="1280" y="132" class="node-sub lbl-sans" text-anchor="middle">+ products (full)</text>
+            <text x="1280" y="160" class="node-sub lbl-sans" text-anchor="middle" fill="var(--green)">local broadcast join</text>
+
+            <rect class="box box-green" x="1380" y="30" width="160" height="150" rx="8"/>
+            <text x="1460" y="54" class="node-title lbl-sans" text-anchor="middle">Server 2</text>
+            <text x="1460" y="72" class="node-sub lbl-sans" text-anchor="middle">worker4</text>
+            <text x="1460" y="116" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+            <text x="1460" y="132" class="node-sub lbl-sans" text-anchor="middle">+ products (full)</text>
+            <text x="1460" y="160" class="node-sub lbl-sans" text-anchor="middle" fill="var(--green)">local broadcast join</text>
+
+            <rect class="box box-green" x="1560" y="30" width="160" height="150" rx="8"/>
+            <text x="1640" y="54" class="node-title lbl-sans" text-anchor="middle">Server 3</text>
+            <text x="1640" y="72" class="node-sub lbl-sans" text-anchor="middle">worker</text>
+            <text x="1640" y="116" class="node-sub lbl-sans" text-anchor="middle">+ customers (full)</text>
+            <text x="1640" y="132" class="node-sub lbl-sans" text-anchor="middle">+ products (full)</text>
+            <text x="1640" y="160" class="node-sub lbl-sans" text-anchor="middle" fill="var(--green)">local broadcast join</text>
+          </g>
+
+          <!-- broker -->
+          <rect class="box box-yellow glow-box" style="--glow:var(--yellow)" x="1300" y="250" width="200" height="60" rx="8"/>
+          <text x="1400" y="276" class="node-title" text-anchor="middle">Broker (×2, behind Service)</text>
+          <text x="1400" y="292" class="node-sub lbl-sans" text-anchor="middle">merge partials, ORDER BY/LIMIT</text>
+
+          <!-- backend + dashboard -->
+          <rect class="box" x="1300" y="360" width="200" height="56" rx="8"/>
+          <text x="1400" y="384" class="node-title lbl-sans" text-anchor="middle">/api/stats (SvelteKit)</text>
+          <text x="1400" y="400" class="node-sub lbl-sans" text-anchor="middle">3 SQL calls, server-side only</text>
+
+          <rect class="box box-yellow" x="1300" y="450" width="200" height="60" rx="8"/>
+          <text x="1400" y="476" class="node-title lbl-sans" text-anchor="middle">dashboard, polling 2s</text>
+          <text x="1400" y="492" class="node-sub lbl-sans" text-anchor="middle">status tiles · revenue · recent orders</text>
+
+          <!-- arrows -->
+          <g>
+            <line x1="160" y1="58" x2="198" y2="58" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <line x1="350" y1="58" x2="388" y2="58" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <line x1="560" y1="58" x2="598" y2="58" class="flow-line-green" marker-end="url(#arrowDim)"/>
+            <line x1="750" y1="58" x2="788" y2="58" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+
+            <line x1="160" y1="168" x2="198" y2="168" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+            <line x1="350" y1="168" x2="388" y2="168" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+            <line x1="560" y1="168" x2="598" y2="168" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+
+            <path d="M 980 58 L 1000 58 L 1000 105 L 1018 105" class="flow-line-green dash-flow" fill="none" marker-end="url(#arrowGreen)"/>
+            <path d="M 790 168 L 1000 168 L 1000 130 L 1018 130" class="flow-line-blue dash-flow" fill="none" marker-end="url(#arrowDim)"/>
+            <path d="M 1000 105 L 1180 105" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <path d="M 1000 130 L 1180 130" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+            <line x1="1180" y1="105" x2="1360" y2="105" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <line x1="1180" y1="130" x2="1360" y2="130" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+            <line x1="1360" y1="105" x2="1540" y2="105" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <line x1="1360" y1="130" x2="1540" y2="130" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+
+            <line x1="1100" y1="180" x2="1360" y2="248" class="flow-line" marker-end="url(#arrowDim)"/>
+            <line x1="1640" y1="180" x2="1440" y2="248" class="flow-line" marker-end="url(#arrowDim)"/>
+            <line x1="1400" y1="310" x2="1400" y2="358" class="flow-line-yellow" marker-end="url(#arrowDim)"/>
+            <line x1="1400" y1="416" x2="1400" y2="448" class="flow-line-yellow" marker-end="url(#arrowDim)"/>
+          </g>
+        </g>
+      </svg>
+      <figcaption>Green = streamed path (continuous) · blue = batch path (one-off per snapshot) · yellow = the hop that actually repeats every 2 seconds, the only part the dashboard is waiting on.</figcaption>
+    </figure>
+  </div>
+</div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p class="mono">dashboard-poc · Kafka 4.4.0 · Apache Pinot 1.6.0 · PostgreSQL 19 · kind (Kubernetes 1.37.0) · SvelteKit</p>
+    <p style="margin-top:6px;">Diagrams reflect the actual deployed state of this project at time of writing, including the open replicasPerPartition gap flagged in Act IV.</p>
+  </div>
+</footer>
+</main>
+
+<script>
+(function(){
+  // scroll-reveal
+  var acts = document.querySelectorAll('section.act');
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); } });
+  }, { threshold: 0.12 });
+  acts.forEach(function(a){ io.observe(a); });
+
+  // rail active tracking
+  var ticks = document.querySelectorAll('.rail-tick');
+  var targets = ['hero','act1','act2','act3','act4','act5'].map(function(id){ return document.getElementById(id); });
+  ticks.forEach(function(t){
+    t.addEventListener('click', function(){
+      var el = document.getElementById(t.dataset.target);
+      if(el) el.scrollIntoView({behavior:'smooth'});
+    });
+  });
+  var railIo = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      var idx = targets.indexOf(e.target);
+      if(idx >= 0 && e.isIntersecting){
+        ticks.forEach(function(t,i){ t.classList.toggle('active', i===idx); });
+      }
+    });
+  }, { threshold: 0.5 });
+  targets.forEach(function(t){ if(t) railIo.observe(t); });
+
+  // sequence diagram step cycling (Act III)
+  var steps = document.querySelectorAll('#seqSteps .seq-step');
+  var cur = 0;
+  function tick(){
+    steps.forEach(function(s,i){ s.classList.toggle('active', i<=cur); });
+    cur = (cur+1) % (steps.length+2);
+  }
+  tick();
+  setInterval(tick, 1100);
+
+  // respect reduced motion for SMIL
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    document.querySelectorAll('svg').forEach(function(svg){
+      if (svg.pauseAnimations) svg.pauseAnimations();
+    });
+  }
+})();
+</script>

@@ -27,7 +27,7 @@ NUM_CUSTOMERS = 200  # matches postgres/init/01_schema.sql
 NUM_PRODUCTS = 100  # matches postgres/init/01_schema.sql
 
 NEW_ORDER_PROBABILITY = 0.6  # per tick, chance of starting a brand-new order
-TICK_SECONDS = 0.5
+TICK_SECONDS = 0.05  # 10x the original 0.5s tick -> ~10x event throughput
 
 
 def now_epoch_millis() -> int:
