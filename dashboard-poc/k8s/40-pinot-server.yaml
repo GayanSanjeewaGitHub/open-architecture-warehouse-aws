@@ -1,0 +1,65 @@
+# 4 replicas, one per worker node -- REQUIRED (hard) anti-affinity, not
+# preferred. This is the exact point from the pod-distribution discussion:
+# without this, 2 replicas could land on the same node and a single node
+# loss could take out 2 of 4 replicas instead of 1.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pinot-server
+  namespace: warehouse
+spec:
+  serviceName: pinot-server
+  replicas: 4
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: pinot-server }
+  template:
+    metadata:
+      labels: { app: pinot-server }
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: "kubernetes.io/hostname"
+              labelSelector:
+                matchLabels: { app: pinot-server }
+      containers:
+        - name: pinot-server
+          image: apachepinot/pinot:1.6.0
+          args:
+            [
+              "StartServer",
+              "-zkAddress", "zookeeper:2181",
+              "-dataDir", "/data/server/index",
+              "-segmentDir", "/data/server/segment",
+            ]
+          ports:
+            - containerPort: 8098
+            - containerPort: 8097
+          volumeMounts:
+            - name: data
+              mountPath: /data/server
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 4Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pinot-server
+  namespace: warehouse
+spec:
+  clusterIP: None # headless -- server-0..3 need stable individual identity, not load-balancing
+  selector: { app: pinot-server }
+  ports:
+    - name: netty
+      port: 8098
+      targetPort: 8098
+    - name: admin
+      port: 8097
+      targetPort: 8097

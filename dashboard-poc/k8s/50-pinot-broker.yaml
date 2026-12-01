@@ -1,0 +1,41 @@
+# 2 replicas, stateless -- no PVC needed. The Service below is the "load
+# balancer" from the plan: a plain k8s Service already load-balances across
+# both broker pods, no separate LB component required.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pinot-broker
+  namespace: warehouse
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pinot-broker }
+  template:
+    metadata:
+      labels: { app: pinot-broker }
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: "kubernetes.io/hostname"
+                labelSelector:
+                  matchLabels: { app: pinot-broker }
+      containers:
+        - name: pinot-broker
+          image: apachepinot/pinot:1.6.0
+          args: ["StartBroker", "-zkAddress", "zookeeper:2181"]
+          ports:
+            - containerPort: 8099
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pinot-broker
+  namespace: warehouse
+spec:
+  selector: { app: pinot-broker }
+  ports:
+    - port: 8099
+      targetPort: 8099

@@ -1,0 +1,51 @@
+# 1 replica to start (matches the plan's phasing). The controller's -dataDir
+# doubles as the deep store in this setup (no S3/MinIO wired in yet -- see
+# the earlier MinIO discussion); a PVC at least survives a pod restart, but
+# real multi-replica durability for deep store still wants S3/MinIO, not a
+# single pod's local disk.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pinot-controller
+  namespace: warehouse
+spec:
+  serviceName: pinot-controller
+  replicas: 1
+  selector:
+    matchLabels: { app: pinot-controller }
+  template:
+    metadata:
+      labels: { app: pinot-controller }
+    spec:
+      containers:
+        - name: pinot-controller
+          image: apachepinot/pinot:1.6.0
+          args: ["StartController", "-zkAddress", "zookeeper:2181", "-dataDir", "/data/controller"]
+          ports:
+            - containerPort: 9000
+          volumeMounts:
+            - name: data
+              mountPath: /data/controller
+          readinessProbe:
+            httpGet: { path: /health, port: 9000 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pinot-controller
+  namespace: warehouse
+spec:
+  selector: { app: pinot-controller }
+  ports:
+    - port: 9000
+      targetPort: 9000

@@ -141,3 +141,54 @@ With the OSS-first stance above, the remaining questions are ops-cost tradeoffs,
 - **Trino ops**: self-managed on EKS/EC2 (default) vs. Athena fallback — same question for the query engine.
 - **Pinot hosting**: self-managed on EKS/EC2 vs. a managed offering (e.g. StarTree Cloud) — depends on who owns ongoing ops.
 - **Which Redshift features are actually in use today** (RA3-specific storage, WLM queues, UDFs, stored procedures) — needs an inventory pass before cutover; see [migration-plan.md](migration-plan.md).
+
+
+
+┌─────────────────────┐
+│   simulator/         │
+│   producer.py         │  order events (JSON)
+│   (Python)            ├────────────────────────┐
+└─────────────────────┘                         │
+                                                  ▼
+┌─────────────────────┐              ┌───────────────────────────┐
+│   Postgres :5442      │              │  Kafka topic: orders        │
+│   customers, products │              │  (localhost:29092)          │
+└──────────┬────────────┘              └──────────────┬────────────┘
+           │ export_dimensions.py                       │ consume
+           │ (CSV snapshot)                              │
+           ▼                                            ▼
+┌─────────────────────┐              ┌───────────────────────────┐
+│  pinot-admin.sh        │              │  Pinot REALTIME table       │
+│  LaunchDataIngestionJob │ ───────────▶│  orders                      │
+│  (batch load)           │   loads    │  (partial upsert by          │
+└─────────────────────┘    into      │   order_id + inverted idx)   │
+                              ▼            └──────────────┬────────────┘
+                   ┌───────────────────────────┐          │
+                   │  Pinot Dimension Tables      │          │
+                   │  customers, products          │          │
+                   │  (replicated to every server) │          │
+                   └──────────────┬────────────┘          │
+                                  │                         │
+                                  └──────────┬──────────────┘
+                                             ▼
+                              ┌───────────────────────────┐
+                              │  Pinot Broker :8099           │
+                              │  multi-stage query engine     │
+                              │  JOIN orders ⋈ customers      │
+                              │           ⋈ products          │
+                              └──────────────┬────────────┘
+                                             │ SQL over HTTP
+                                             ▼
+                              ┌───────────────────────────┐
+                              │  SvelteKit /api/stats         │
+                              │  (server-side, :5173)         │
+                              └──────────────┬────────────┘
+                                             │ JSON, polled every 2s
+                                             ▼
+                              ┌───────────────────────────┐
+                              │  Dashboard UI                 │
+                              │  http://localhost:5173        │
+                              │  - orders by status            │
+                              │  - revenue by region×category │
+                              │  - recent order activity       │
+                              └───────────────────────────┘

@@ -1,0 +1,46 @@
+# Note: the "postgres-init" ConfigMap (01_schema.sql) is created at deploy
+# time from ../postgres/init/01_schema.sql via `kubectl create configmap
+# --from-file`, not duplicated inline here -- see k8s/deploy.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: warehouse
+spec:
+  replicas: 1 # not made HA in this exercise -- scope is Pinot's own HA tiers
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:19
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: warehouse
+            - name: POSTGRES_PASSWORD
+              value: warehouse
+            - name: POSTGRES_DB
+              value: warehouse
+          volumeMounts:
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: init-sql
+          configMap:
+            name: postgres-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: warehouse
+spec:
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+      targetPort: 5432

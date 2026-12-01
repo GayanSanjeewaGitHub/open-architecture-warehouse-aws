@@ -1,0 +1,9 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: warehouse-ha
+nodes:
+  - role: control-plane   # Kubernetes's OWN control plane -- not Pinot's Controller
+  - role: worker          # one of these per Pinot Server replica (required anti-affinity)
+  - role: worker
+  - role: worker
+  - role: worker

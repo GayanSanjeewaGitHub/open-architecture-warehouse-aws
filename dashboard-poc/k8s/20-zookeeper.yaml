@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zookeeper
+  namespace: warehouse
+spec:
+  serviceName: zookeeper
+  replicas: 1 # start here; bump to 3 for real quorum HA -- StatefulSet makes that a one-line change later
+  selector:
+    matchLabels: { app: zookeeper }
+  template:
+    metadata:
+      labels: { app: zookeeper }
+    spec:
+      containers:
+        - name: zookeeper
+          image: zookeeper:3.9.2
+          ports:
+            - containerPort: 2181
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zookeeper
+  namespace: warehouse
+spec:
+  clusterIP: None # headless -- StatefulSet pods need stable individual DNS names (zookeeper-0, zookeeper-1, ...)
+  selector: { app: zookeeper }
+  ports:
+    - port: 2181
+      targetPort: 2181
