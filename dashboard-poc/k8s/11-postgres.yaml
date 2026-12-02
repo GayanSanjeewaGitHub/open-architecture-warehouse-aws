@@ -26,6 +26,9 @@ spec:
               value: warehouse
             - name: POSTGRES_DB
               value: warehouse
+          resources:
+            requests: { memory: "128Mi", cpu: "100m" }
+            limits: { memory: "256Mi" }
           volumeMounts:
             - name: init-sql
               mountPath: /docker-entrypoint-initdb.d

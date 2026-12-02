@@ -42,6 +42,14 @@ spec:
               value: "1"
             - name: CLUSTER_ID
               value: "MkU3OEVBNTcwNTJENDM2Qk"
+            # Bound JVM heap -- without it the JVM sizes against the whole
+            # node's visible memory, not this pod's actual budget (see
+            # k8s/20-zookeeper.yaml for the full explanation).
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xmx512m -Xms256m"
+          resources:
+            requests: { memory: "512Mi", cpu: "200m" }
+            limits: { memory: "1Gi" }
 ---
 apiVersion: v1
 kind: Service

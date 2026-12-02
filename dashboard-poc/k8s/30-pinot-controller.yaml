@@ -51,9 +51,21 @@ spec:
             # The --add-modules flag is the image's own baked-in default --
             # setting this env var at all replaces it, so it's repeated here.
             - name: JDK_JAVA_OPTIONS
-              value: "--add-modules=jdk.incubator.vector -Dcontroller.task.scheduler.enabled=true -Dcontroller.task.frequencyPeriod=1h"
+              # -Xmx added so this JVM doesn't size its heap against the
+              # whole node's visible memory by default -- with 3 of these
+              # plus everything else, that's what actually OOM-killed the
+              # cluster once already. Matched to the limit below.
+              value: "--add-modules=jdk.incubator.vector -Xmx512m -Xms256m -Dcontroller.task.scheduler.enabled=true -Dcontroller.task.frequencyPeriod=1h"
           ports:
             - containerPort: 9000
+          resources:
+            # request only, no hard limit: -Xmx above already bounds the heap
+            # (the actual fix for "sizes against the whole node"); a JVM also
+            # needs headroom beyond heap for metaspace/thread stacks/Netty's
+            # off-heap buffers, and a too-tight hard cgroup limit guarantees
+            # an OOMKill rather than just bounding growth -- tried 768Mi here,
+            # every Pinot JVM died in under 10s, so request-only it is.
+            requests: { memory: "512Mi", cpu: "200m" }
           volumeMounts:
             - name: data
               mountPath: /data/controller

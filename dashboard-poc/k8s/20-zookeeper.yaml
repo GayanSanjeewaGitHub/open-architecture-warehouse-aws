@@ -28,10 +28,21 @@ spec:
               export ZOO_MY_ID=$(( $(hostname | grep -o '[0-9]*$') + 1 ))
               export ZOO_SERVERS="server.1=zookeeper-0.zookeeper:2888:3888;2181 server.2=zookeeper-1.zookeeper:2888:3888;2181 server.3=zookeeper-2.zookeeper:2888:3888;2181"
               exec /docker-entrypoint.sh zkServer.sh start-foreground
+          env:
+            # Without this, the JVM's default heap heuristic (~25% of
+            # visible memory) sizes against the WHOLE NODE, not a sane
+            # per-pod budget -- the actual root cause of an OOM-kill we hit
+            # running 13+ unconstrained JVMs at once. Bound heap to roughly
+            # match the container's own memory limit below.
+            - name: JVMFLAGS
+              value: "-Xmx256m -Xms128m"
           ports:
             - containerPort: 2181
             - containerPort: 2888
             - containerPort: 3888
+          resources:
+            requests: { memory: "256Mi", cpu: "100m" }
+            limits: { memory: "512Mi" }
           volumeMounts:
             - name: data
               mountPath: /data

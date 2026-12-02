@@ -24,5 +24,11 @@ spec:
               "-zkAddress",
               "zookeeper-0.zookeeper:2181,zookeeper-1.zookeeper:2181,zookeeper-2.zookeeper:2181",
             ]
+          env:
+            - name: JDK_JAVA_OPTIONS
+              value: "--add-modules=jdk.incubator.vector -Xmx512m -Xms256m"
           ports:
             - containerPort: 9514
+          resources:
+            # request only -- see k8s/30-pinot-controller.yaml
+            requests: { memory: "512Mi", cpu: "200m" }

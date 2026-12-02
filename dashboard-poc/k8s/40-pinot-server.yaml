@@ -33,9 +33,23 @@ spec:
               "-dataDir", "/data/server/index",
               "-segmentDir", "/data/server/segment",
             ]
+          env:
+            # Preserves the image's own baked-in --add-modules default
+            # (setting this env var at all replaces it, doesn't append) and
+            # bounds heap so it doesn't size against the whole node -- see
+            # k8s/20-zookeeper.yaml for why this matters. Servers get more
+            # headroom than the other components since they hold the
+            # actual segment data.
+            - name: JDK_JAVA_OPTIONS
+              value: "--add-modules=jdk.incubator.vector -Xmx768m -Xms384m"
           ports:
             - containerPort: 8098
             - containerPort: 8097
+          resources:
+            # request only -- see k8s/30-pinot-controller.yaml for why no
+            # hard limit: it OOMKilled every Pinot JVM in this cluster within
+            # seconds when tried.
+            requests: { memory: "768Mi", cpu: "250m" }
           volumeMounts:
             - name: data
               mountPath: /data/server
