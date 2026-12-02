@@ -31,12 +31,21 @@ async function runQuery(sql: string, useMultiStageEngine = false): Promise<Recor
 
 export const GET: RequestHandler = async () => {
 	const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+	// Every query against `orders` carries a time bound. Without one, a GROUP
+	// BY or ORDER BY against this table scans its *entire* retention window
+	// (3 days) on every 2-second poll -- exactly the "unbounded ad-hoc query"
+	// OOM/GC-pressure pattern Uber's engineering blog flagged in production.
+	const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+	const oneHourAgo = Date.now() - 60 * 60 * 1000;
 
 	try {
 		const [statusCounts, revenueByRegionCategory, recentOrders] = await Promise.all([
 			// Single-table aggregate straight off the upsert table -- current status
-			// of every order, counted live.
-			runQuery(`SELECT status, COUNT(*) AS cnt, SUM(quantity) AS qty FROM orders GROUP BY status`),
+			// of orders from the last 24h, counted live. Bounded on purpose.
+			runQuery(
+				`SELECT status, COUNT(*) AS cnt, SUM(quantity) AS qty FROM orders
+				 WHERE event_ts > ${oneDayAgo} GROUP BY status`
+			),
 
 			// The stream + static join: enrich the fast-moving order stream with
 			// the slow-changing customer/product dimension tables, at query time.
@@ -53,10 +62,11 @@ export const GET: RequestHandler = async () => {
 
 			// Most recently updated orders -- demonstrates upsert: each order_id
 			// appears exactly once, showing its *current* status, not every event
-			// it ever received.
+			// it ever received. Bounded to the last hour so this can't degrade
+			// into a full-table scan as the table grows.
 			runQuery(
 				`SELECT order_id, customer_id, product_id, status, quantity, event_ts
-				 FROM orders ORDER BY event_ts DESC LIMIT 20`
+				 FROM orders WHERE event_ts > ${oneHourAgo} ORDER BY event_ts DESC LIMIT 20`
 			)
 		]);
 

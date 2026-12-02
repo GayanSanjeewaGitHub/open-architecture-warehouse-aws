@@ -3,7 +3,7 @@
   "tableType": "REALTIME",
   "segmentsConfig": {
     "timeColumnName": "event_ts",
-    "replicasPerPartition": "1",
+    "replicasPerPartition": "3",
     "retentionTimeUnit": "DAYS",
     "retentionTimeValue": "3"
   },
@@ -39,6 +39,9 @@
       "status": "OVERWRITE",
       "quantity": "OVERWRITE"
     }
+  },
+  "quota": {
+    "maxQueriesPerSecond": "15"
   },
   "metadata": {}
 }

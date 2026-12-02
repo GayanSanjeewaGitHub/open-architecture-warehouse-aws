@@ -1,0 +1,482 @@
+<meta charset="utf-8">
+<title>Inside the Segment</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+  :root{
+    --bg:#05070d;
+    --panel:#0c1322cc;
+    --ink:#f2f5fa;
+    --ink-dim:#8a97b3;
+    --cyan:#5ec8f2;
+    --green:#7fe6a8;
+    --amber:#f2b63c;
+    --red:#f25c54;
+    --line:#223252;
+    --mono:'IBM Plex Mono', ui-monospace, monospace;
+    --sans:'IBM Plex Sans', -apple-system, 'Segoe UI', sans-serif;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; background:var(--bg); color:var(--ink); font-family:var(--sans); overflow:hidden; }
+  canvas{ display:block; }
+
+  #scene{ position:fixed; inset:0; }
+
+  .hud{ position:fixed; inset:0; pointer-events:none; z-index:10; }
+  .hud > *{ pointer-events:auto; }
+
+  .topbar{
+    position:absolute; top:0; left:0; right:0; display:flex; justify-content:space-between;
+    align-items:flex-start; padding:22px 26px; gap:20px;
+  }
+  .brand{ font-family:var(--mono); font-size:12px; letter-spacing:.12em; color:var(--ink-dim); text-transform:uppercase; }
+  .brand b{ color:var(--cyan); }
+  .legend{ display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; max-width:60vw; }
+  .chip{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.04em; padding:4px 10px; border-radius:999px;
+    border:1px solid var(--line); color:var(--ink-dim); background:#0a1120a0; transition:all .25s;
+  }
+  .chip.on{ color:var(--bg); background:var(--cyan); border-color:var(--cyan); font-weight:600; }
+
+  .caption{
+    position:absolute; left:26px; bottom:120px; max-width:420px;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px 22px;
+    backdrop-filter:blur(6px);
+  }
+  .caption .eyebrow{ font-family:var(--mono); font-size:11px; letter-spacing:.1em; color:var(--amber); text-transform:uppercase; margin-bottom:8px; }
+  .caption h2{ font-size:19px; margin:0 0 10px; font-family:var(--mono); font-weight:600; }
+  .caption p{ margin:0; font-size:13.5px; line-height:1.55; color:var(--ink-dim); }
+  .caption .query{
+    margin-top:12px; font-family:var(--mono); font-size:11.5px; color:var(--green);
+    background:#061018; border:1px solid var(--line); border-radius:7px; padding:8px 10px;
+  }
+
+  .nav{
+    position:absolute; left:26px; bottom:26px; display:flex; align-items:center; gap:14px;
+  }
+  .nav button{
+    font-family:var(--mono); font-size:12px; letter-spacing:.06em; color:var(--ink);
+    background:#0d1526; border:1px solid var(--line); border-radius:8px; padding:9px 16px;
+    cursor:pointer; transition:all .2s;
+  }
+  .nav button:hover{ border-color:var(--cyan); color:var(--cyan); }
+  .nav button:disabled{ opacity:.3; cursor:default; }
+  .nav button:disabled:hover{ border-color:var(--line); color:var(--ink); }
+  .track{ display:flex; gap:6px; }
+  .track .seg{ width:22px; height:3px; border-radius:2px; background:var(--line); transition:background .2s; }
+  .track .seg.done{ background:var(--cyan); }
+
+  .hint{
+    position:absolute; right:26px; bottom:26px; font-family:var(--mono); font-size:11px;
+    color:var(--ink-dim); text-align:right; line-height:1.6;
+  }
+
+  @media (max-width: 780px){
+    .legend{ display:none; }
+    .caption{ max-width:calc(100vw - 52px); bottom:150px; }
+  }
+</style>
+
+<div id="scene"></div>
+
+<div class="hud">
+  <div class="topbar">
+    <div class="brand"><b>INSIDE THE SEGMENT</b><br/>object-level index walkthrough &middot; Apache Pinot</div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="caption" id="caption">
+    <div class="eyebrow" id="cap-eyebrow"></div>
+    <h2 id="cap-title"></h2>
+    <p id="cap-body"></p>
+    <div class="query" id="cap-query" style="display:none"></div>
+  </div>
+
+  <div class="nav">
+    <button id="prevBtn">&larr; back</button>
+    <div class="track" id="track"></div>
+    <button id="nextBtn">next &rarr;</button>
+  </div>
+
+  <div class="hint">drag to orbit &middot; scroll to zoom<br/>this is one server's view of one segment</div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ------------------------------------------------------------------ setup */
+const container = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x05070d, 0.018);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+scene.add(new THREE.AmbientLight(0x2a3a5c, 1.4));
+const key1 = new THREE.PointLight(0x5ec8f2, 2.2, 60); key1.position.set(10, 14, 10); scene.add(key1);
+const key2 = new THREE.PointLight(0xf2b63c, 1.1, 60); key2.position.set(-12, -6, -10); scene.add(key2);
+
+/* a faint starfield so empty space doesn't feel like a void */
+{
+  const n = 600, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    pos[i*3+0] = (Math.random()-0.5)*160;
+    pos[i*3+1] = (Math.random()-0.5)*90;
+    pos[i*3+2] = (Math.random()-0.5)*200;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({ color: 0x3a4a6c, size: 0.4, sizeAttenuation: true });
+  scene.add(new THREE.Points(g, m));
+}
+
+/* a soft additive-blended halo sprite used everywhere something should "glow" */
+const haloTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64,64,0,64,64,64);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,128,128);
+  return new THREE.CanvasTexture(c);
+})();
+function halo(color, size) {
+  const m = new THREE.SpriteMaterial({ map: haloTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const s = new THREE.Sprite(m);
+  s.scale.set(size, size, 1);
+  return s;
+}
+
+/* ------------------------------------------------------------------ spine */
+const SPACING = 26;
+const stationsGroup = new THREE.Group();
+scene.add(stationsGroup);
+
+function stationPos(i){ return new THREE.Vector3(0, 0, -i * SPACING); }
+
+{
+  const pts = [];
+  for (let i = 0; i <= 6; i++) pts.push(stationPos(i));
+  const g = new THREE.BufferGeometry().setFromPoints(pts);
+  const m = new THREE.LineDashedMaterial({ color: 0x223252, dashSize: 1.2, gapSize: 0.8 });
+  const line = new THREE.Line(g, m); line.computeLineDistances();
+  scene.add(line);
+}
+
+/* ============================================================ STATION 0
+   Query enters */
+function buildQueryEntry(group){
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.4, 1),
+    new THREE.MeshStandardMaterial({ color: 0x5ec8f2, emissive: 0x1a5f82, roughness: .3, metalness: .4, wireframe:false })
+  );
+  group.add(core);
+  group.add(halo(0x5ec8f2, 7));
+  group.userData.spin = core;
+}
+
+/* ============================================================ STATION 1
+   Bloom filter gate */
+function buildBloomGate(group){
+  const ringGeo = new THREE.TorusGeometry(2.1, 0.09, 12, 48);
+  const open = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: 0x7fe6a8, emissive: 0x1f5c3a }));
+  open.position.x = -2.6;
+  group.add(open, (()=>{ const h = halo(0x7fe6a8, 5); h.position.x=-2.6; return h; })());
+
+  const closed = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: 0x55607a, emissive: 0x11141f }));
+  closed.position.x = 2.6;
+  group.add(closed);
+  // an X across the closed gate
+  const xMat = new THREE.LineBasicMaterial({ color: 0x55607a });
+  const xGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-1.4,-1.4,0), new THREE.Vector3(1.4,1.4,0),
+  ]);
+  const xGeo2 = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(1.4,-1.4,0), new THREE.Vector3(-1.4,1.4,0),
+  ]);
+  const l1 = new THREE.Line(xGeo, xMat); l1.position.x = 2.6;
+  const l2 = new THREE.Line(xGeo2, xMat); l2.position.x = 2.6;
+  group.add(l1, l2);
+
+  group.userData.spin = open;
+}
+
+/* ============================================================ STATION 2
+   Dictionary encoding */
+function buildDictionary(group){
+  const rows = ['received','picked','packed','shipped','delivered'];
+  const matVal = new THREE.MeshStandardMaterial({ color: 0xf2b63c, emissive: 0x4a3410 });
+  const matId  = new THREE.MeshStandardMaterial({ color: 0x5ec8f2, emissive: 0x123a52 });
+  rows.forEach((_, i) => {
+    const y = (rows.length - 1) / 2 - i;
+    const v = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 20), i === 4 ? matVal : matVal.clone());
+    v.position.set(-2.4, y * 1.1, 0);
+    const id = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 20), i === 4 ? matId : matId.clone());
+    id.position.set(2.4, y * 1.1, 0);
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([v.position, id.position]),
+      new THREE.LineBasicMaterial({ color: i === 4 ? 0xf2b63c : 0x223252 })
+    );
+    group.add(v, id, line);
+    if (i === 4) { group.add(halo(0xf2b63c, 2.2).translateX(-2.4).translateY(y*1.1)); group.add(halo(0x5ec8f2, 2.2).translateX(2.4).translateY(y*1.1)); group.userData.spin = id; }
+  });
+}
+
+/* ============================================================ STATION 3
+   Inverted index bitmap */
+function buildBitmap(group){
+  const ROWS = 3, COLS = 16;
+  const hitRow = 1;
+  const hitCols = new Set([1,2,5,6,9,13]);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const hit = r === hitRow && hitCols.has(c);
+      const mat = new THREE.MeshStandardMaterial({
+        color: hit ? 0x7fe6a8 : 0x1a2338,
+        emissive: hit ? 0x1f5c3a : 0x000000,
+      });
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), mat);
+      cube.position.set((c - COLS/2) * 0.78, (ROWS/2 - r) * 0.9, 0);
+      group.add(cube);
+      if (hit) group.userData.spin = group.userData.spin || cube;
+    }
+  }
+  group.add(halo(0x7fe6a8, 11));
+}
+
+/* ============================================================ STATION 4
+   Forward index shelf */
+function buildForwardIndex(group){
+  const N = 14;
+  const litIdx = new Set([1,2,5,6,9,13]);
+  for (let i = 0; i < N; i++) {
+    const lit = litIdx.has(i);
+    const h = lit ? 1.6 + Math.random()*0.6 : 0.5;
+    const mat = new THREE.MeshStandardMaterial({ color: lit ? 0x5ec8f2 : 0x1a2338, emissive: lit ? 0x123a52 : 0x000000 });
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.55, h, 0.55), mat);
+    slab.position.set((i - N/2) * 0.8, h/2 - 1, 0);
+    group.add(slab);
+    if (lit && !group.userData.spin) group.userData.spin = slab;
+  }
+}
+
+/* ============================================================ STATION 5
+   Upsert validity check */
+function buildUpsert(group){
+  const good = new THREE.Mesh(new THREE.SphereGeometry(0.5,20,20), new THREE.MeshStandardMaterial({ color:0x7fe6a8, emissive:0x1f5c3a }));
+  good.position.set(-2, 0, 0);
+  const bad = new THREE.Mesh(new THREE.SphereGeometry(0.5,20,20), new THREE.MeshStandardMaterial({ color:0xf25c54, emissive:0x4a1310 }));
+  bad.position.set(2, 0, 0);
+  const ghost = new THREE.Mesh(new THREE.SphereGeometry(0.5,20,20), new THREE.MeshStandardMaterial({ color:0x55607a, emissive:0x11141f, transparent:true, opacity:.35 }));
+  ghost.position.set(2, -1.6, 0);
+  group.add(good, bad, ghost);
+  group.add(halo(0x7fe6a8, 3).translateX(-2));
+  group.userData.spin = good;
+
+  const gate = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.06, 8, 40), new THREE.MeshStandardMaterial({ color:0x8a97b3, emissive:0x111 }));
+  gate.rotation.y = Math.PI/2;
+  group.add(gate);
+}
+
+/* ============================================================ STATION 6
+   Result assembles, flies to broker */
+function buildResult(group){
+  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.5,0), new THREE.MeshStandardMaterial({ color:0xf2b63c, emissive:0x4a3410 }));
+  group.add(beacon, halo(0xf2b63c, 8));
+  group.userData.spin = beacon;
+
+  for (let i=0;i<5;i++){
+    const p = new THREE.Mesh(new THREE.BoxGeometry(.3,.3,.3), new THREE.MeshStandardMaterial({ color:0x5ec8f2, emissive:0x123a52 }));
+    const a = (i/5) * Math.PI*2;
+    p.position.set(Math.cos(a)*3.2, Math.sin(a)*3.2, 0);
+    p.userData.orbit = { a, r: 3.2 };
+    group.add(p);
+    group.userData.orbiters = group.userData.orbiters || [];
+    group.userData.orbiters.push(p);
+  }
+}
+
+/* ------------------------------------------------------------------ station registry */
+const STATIONS = [
+  {
+    badge: 'query',
+    eyebrow: 'Station 0 -- entry',
+    title: 'The query arrives',
+    body: 'A filtered SELECT lands on this server. Everything from here is what one Server does with its own local segment -- before any network round trip.',
+    query: "SELECT customer_id, quantity FROM orders\nWHERE status = 'delivered' AND customer_id = 148",
+    build: buildQueryEntry,
+  },
+  {
+    badge: 'bloom',
+    eyebrow: 'Station 1 -- bloom filter',
+    title: 'Can this segment even contain it?',
+    body: 'Before scanning anything, a probabilistic membership check: "maybe present" opens the gate (left); "definitely absent" (right) skips the whole segment without reading a single row.',
+    build: buildBloomGate,
+  },
+  {
+    badge: 'dictionary',
+    eyebrow: 'Station 2 -- dictionary encoding',
+    title: "'delivered' becomes an integer",
+    body: "status is dictionary-encoded: every distinct string gets a small integer ID once, stored once. The literal 'delivered' looks up its ID -- comparing integers from here on, not strings.",
+    build: buildDictionary,
+  },
+  {
+    badge: 'inverted',
+    eyebrow: 'Station 3 -- inverted index',
+    title: 'One bitmap row per value',
+    body: "The dictionary ID points straight at its row in the inverted index -- a bitmap of every row position where status = delivered. The lit cubes are exactly the matching rows, found without scanning the column at all.",
+    build: buildBitmap,
+  },
+  {
+    badge: 'forward',
+    eyebrow: 'Station 4 -- forward index',
+    title: 'Now fetch the actual values',
+    body: 'The bitmap only told us WHICH rows. The forward index is the raw columnar array itself -- each surviving row position reaches directly into its slab to pull the real quantity/customer_id values.',
+    build: buildForwardIndex,
+  },
+  {
+    badge: 'upsert',
+    eyebrow: 'Station 5 -- upsert validity',
+    title: 'Is this still the current version?',
+    body: 'Every surviving row passes one more gate: the primary-key validity bitmap. A superseded version of the same order_id (ghost, bottom) is invalid and discarded -- flipped the instant a newer event arrived, no lock, no scan.',
+    build: buildUpsert,
+  },
+  {
+    badge: 'merge',
+    eyebrow: 'Station 6 -- exit',
+    title: 'Partial result, back to the broker',
+    body: "This server's slice of the answer assembles and flies back out -- to be merged with every other server's slice at the broker, the hop we walked through in Act III of the architecture deck.",
+    build: buildResult,
+  },
+];
+
+STATIONS.forEach((st, i) => {
+  const g = new THREE.Group();
+  g.position.copy(stationPos(i));
+  st.build(g);
+  stationsGroup.add(g);
+  st.group = g;
+});
+
+/* ------------------------------------------------------------------ camera rig */
+let current = 0;
+let camAnimT = 1; // 1 = settled
+let camFrom = new THREE.Vector3(), camTo = new THREE.Vector3();
+let lookFrom = new THREE.Vector3(), lookTo = new THREE.Vector3();
+
+let orbit = { theta: 0.5, phi: 1.25, radius: 8 };
+let dragging = false, lastX = 0, lastY = 0;
+
+function focusPoint(i){ return stationPos(i); }
+
+function goTo(i, instant=false){
+  i = Math.max(0, Math.min(STATIONS.length - 1, i));
+  current = i;
+  updateHud();
+  const focus = focusPoint(i);
+  const offset = new THREE.Vector3(
+    Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.radius,
+    Math.sin(orbit.phi) * orbit.radius,
+    Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.radius
+  );
+  camFrom.copy(camera.position);
+  lookFrom.copy(cameraLookTarget);
+  camTo.copy(focus.clone().add(offset));
+  lookTo.copy(focus);
+  camAnimT = instant ? 1 : 0;
+  if (instant) { camera.position.copy(camTo); cameraLookTarget.copy(lookTo); }
+}
+const cameraLookTarget = new THREE.Vector3();
+
+/* ------------------------------------------------------------------ pointer controls (orbit around current focus) */
+renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+addEventListener('pointerup', () => dragging = false);
+addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  orbit.theta -= dx * 0.005;
+  orbit.phi = Math.max(0.15, Math.min(1.45, orbit.phi - dy * 0.004));
+  camAnimT = 0; // re-settle camera to new orbit angle smoothly
+  goTo(current, false);
+});
+renderer.domElement.addEventListener('wheel', e => {
+  orbit.radius = Math.max(4, Math.min(16, orbit.radius + e.deltaY * 0.01));
+  goTo(current, false);
+}, { passive: true });
+
+/* ------------------------------------------------------------------ HUD wiring */
+const legendEl = document.getElementById('legend');
+const trackEl = document.getElementById('track');
+STATIONS.forEach((st, i) => {
+  const chip = document.createElement('div'); chip.className = 'chip'; chip.textContent = st.badge;
+  chip.dataset.i = i; legendEl.appendChild(chip);
+  const seg = document.createElement('div'); seg.className = 'seg'; trackEl.appendChild(seg);
+});
+function updateHud(){
+  document.getElementById('cap-eyebrow').textContent = STATIONS[current].eyebrow;
+  document.getElementById('cap-title').textContent = STATIONS[current].title;
+  document.getElementById('cap-body').textContent = STATIONS[current].body;
+  const q = document.getElementById('cap-query');
+  if (STATIONS[current].query) { q.style.display = 'block'; q.textContent = STATIONS[current].query; }
+  else { q.style.display = 'none'; }
+  [...legendEl.children].forEach((c, i) => c.classList.toggle('on', i === current));
+  [...trackEl.children].forEach((c, i) => c.classList.toggle('done', i <= current));
+  document.getElementById('prevBtn').disabled = current === 0;
+  document.getElementById('nextBtn').disabled = current === STATIONS.length - 1;
+}
+document.getElementById('prevBtn').onclick = () => goTo(current - 1);
+document.getElementById('nextBtn').onclick = () => goTo(current + 1);
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') goTo(current + 1);
+  if (e.key === 'ArrowLeft') goTo(current - 1);
+});
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+goTo(0, true);
+
+/* ------------------------------------------------------------------ render loop */
+const clock = new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta(), t = clock.elapsedTime;
+
+  if (camAnimT < 1) {
+    camAnimT = Math.min(1, camAnimT + dt * 1.6);
+    const e = 1 - Math.pow(1 - camAnimT, 3);
+    camera.position.lerpVectors(camFrom, camTo, e);
+    cameraLookTarget.lerpVectors(lookFrom, lookTo, e);
+  }
+  camera.lookAt(cameraLookTarget);
+
+  if (!reduceMotion) {
+    STATIONS.forEach((st) => {
+      if (st.group.userData.spin) st.group.userData.spin.rotation.y += dt * 0.6;
+      if (st.group.userData.orbiters) {
+        st.group.userData.orbiters.forEach(p => {
+          p.userData.orbit.a += dt * 0.7;
+          p.position.x = Math.cos(p.userData.orbit.a) * p.userData.orbit.r;
+          p.position.y = Math.sin(p.userData.orbit.a) * p.userData.orbit.r;
+        });
+      }
+    });
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
