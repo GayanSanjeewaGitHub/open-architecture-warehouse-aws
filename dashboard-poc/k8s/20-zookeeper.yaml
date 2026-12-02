@@ -5,18 +5,33 @@ metadata:
   namespace: warehouse
 spec:
   serviceName: zookeeper
-  replicas: 1 # start here; bump to 3 for real quorum HA -- StatefulSet makes that a one-line change later
+  replicas: 3 # real quorum: tolerates 1 node loss (floor(3/2) = 1) without losing quorum
+  podManagementPolicy: Parallel
   selector:
     matchLabels: { app: zookeeper }
   template:
     metadata:
       labels: { app: zookeeper }
     spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: "kubernetes.io/hostname"
+              labelSelector:
+                matchLabels: { app: zookeeper }
       containers:
         - name: zookeeper
           image: zookeeper:3.9.2
+          command: ["bash", "-c"]
+          args:
+            - |
+              export ZOO_MY_ID=$(( $(hostname | grep -o '[0-9]*$') + 1 ))
+              export ZOO_SERVERS="server.1=zookeeper-0.zookeeper:2888:3888;2181 server.2=zookeeper-1.zookeeper:2888:3888;2181 server.3=zookeeper-2.zookeeper:2888:3888;2181"
+              exec /docker-entrypoint.sh zkServer.sh start-foreground
           ports:
             - containerPort: 2181
+            - containerPort: 2888
+            - containerPort: 3888
           volumeMounts:
             - name: data
               mountPath: /data
@@ -35,8 +50,15 @@ metadata:
   name: zookeeper
   namespace: warehouse
 spec:
-  clusterIP: None # headless -- StatefulSet pods need stable individual DNS names (zookeeper-0, zookeeper-1, ...)
+  clusterIP: None # headless -- StatefulSet pods need stable individual DNS names (zookeeper-0, zookeeper-1, zookeeper-2)
   selector: { app: zookeeper }
   ports:
-    - port: 2181
+    - name: client
+      port: 2181
       targetPort: 2181
+    - name: peer
+      port: 2888
+      targetPort: 2888
+    - name: leader-election
+      port: 3888
+      targetPort: 3888

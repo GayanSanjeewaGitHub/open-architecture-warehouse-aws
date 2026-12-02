@@ -1,8 +1,14 @@
-# 1 replica to start (matches the plan's phasing). The controller's -dataDir
-# doubles as the deep store in this setup (no S3/MinIO wired in yet -- see
-# the earlier MinIO discussion); a PVC at least survives a pod restart, but
-# real multi-replica durability for deep store still wants S3/MinIO, not a
-# single pod's local disk.
+# 3 replicas for real Helix leader-election HA (one elected lead, two
+# standby -- a lead dying triggers automatic re-election, admin API stays
+# reachable throughout via the Service).
+#
+# KNOWN GAP, left visible on purpose: -dataDir still doubles as this setup's
+# deep store, and it's a PER-POD PVC, not shared storage. With 3 replicas,
+# whichever one builds/commits a batch segment is the only one with it on
+# local disk -- the other two don't have a copy. Real multi-replica deep
+# store correctness needs S3/MinIO (see the earlier MinIO discussion), not
+# per-pod local disk. This scale-out gives you control-plane/API HA; it does
+# NOT give you deep-store data HA across controller replicas.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -10,17 +16,42 @@ metadata:
   namespace: warehouse
 spec:
   serviceName: pinot-controller
-  replicas: 1
+  replicas: 3
+  podManagementPolicy: Parallel
   selector:
     matchLabels: { app: pinot-controller }
   template:
     metadata:
       labels: { app: pinot-controller }
     spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: "kubernetes.io/hostname"
+              labelSelector:
+                matchLabels: { app: pinot-controller }
       containers:
         - name: pinot-controller
           image: apachepinot/pinot:1.6.0
-          args: ["StartController", "-zkAddress", "zookeeper:2181", "-dataDir", "/data/controller"]
+          args:
+            [
+              "StartController",
+              "-zkAddress",
+              "zookeeper-0.zookeeper:2181,zookeeper-1.zookeeper:2181,zookeeper-2.zookeeper:2181",
+              "-dataDir",
+              "/data/controller",
+            ]
+          env:
+            # PinotTaskManager periodic task scheduler, enabled via JVM system
+            # properties instead of -configFileName -- that flag switches
+            # Pinot into "config file is authoritative" mode, which dropped
+            # hostname auto-detection and needed a cascade of other required
+            # properties just to get back to where plain CLI args already
+            # worked. System properties layer on top without that problem.
+            # The --add-modules flag is the image's own baked-in default --
+            # setting this env var at all replaces it, so it's repeated here.
+            - name: JDK_JAVA_OPTIONS
+              value: "--add-modules=jdk.incubator.vector -Dcontroller.task.scheduler.enabled=true -Dcontroller.task.frequencyPeriod=1h"
           ports:
             - containerPort: 9000
           volumeMounts:

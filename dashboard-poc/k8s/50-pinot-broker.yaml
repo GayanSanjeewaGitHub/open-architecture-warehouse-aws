@@ -25,7 +25,7 @@ spec:
       containers:
         - name: pinot-broker
           image: apachepinot/pinot:1.6.0
-          args: ["StartBroker", "-zkAddress", "zookeeper:2181"]
+          args: ["StartBroker", "-zkAddress", "zookeeper-0.zookeeper:2181,zookeeper-1.zookeeper:2181,zookeeper-2.zookeeper:2181"]
           ports:
             - containerPort: 8099
 ---

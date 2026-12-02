@@ -43,5 +43,15 @@
   "quota": {
     "maxQueriesPerSecond": "15"
   },
+  "task": {
+    "taskTypeConfigsMap": {
+      "UpsertCompactionTask": {
+        "schedule": "0 */5 * ? * *",
+        "bufferTimePeriod": "10m",
+        "invalidRecordsThresholdPercent": "30",
+        "invalidRecordsThresholdCount": "100"
+      }
+    }
+  },
   "metadata": {}
 }

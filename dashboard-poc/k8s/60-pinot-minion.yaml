@@ -1,0 +1,28 @@
+# Minion runs the actual compaction/merge jobs the Controller's
+# PinotTaskManager schedules (e.g. UpsertCompactionTask on `orders`).
+# It's a separate component from Server/Broker/Controller -- without it,
+# scheduled tasks just sit queued and never execute.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pinot-minion
+  namespace: warehouse
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: pinot-minion }
+  template:
+    metadata:
+      labels: { app: pinot-minion }
+    spec:
+      containers:
+        - name: pinot-minion
+          image: apachepinot/pinot:1.6.0
+          args:
+            [
+              "StartMinion",
+              "-zkAddress",
+              "zookeeper-0.zookeeper:2181,zookeeper-1.zookeeper:2181,zookeeper-2.zookeeper:2181",
+            ]
+          ports:
+            - containerPort: 9514

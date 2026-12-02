@@ -1,19 +1,20 @@
+<meta charset="utf-8">
 <title>Pinot Internals</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
   :root{
-    --bg:#0a1628;
-    --bg-raised:#0f2440;
-    --bg-card:#0c1d36;
-    --ink:#f4f7fb;
-    --ink-dim:#7e93b3;
-    --ink-faint:#4d6184;
-    --blue:#56c2f2;
-    --green:#7fe6a8;
-    --yellow:#f7c948;
+    --bg:#182c4d;
+    --bg-raised:#223a63;
+    --bg-card:#1c3358;
+    --ink:#f8fafd;
+    --ink-dim:#9db0d1;
+    --ink-faint:#6079a8;
+    --blue:#6ecbf5;
+    --green:#8aedb0;
+    --yellow:#f9d05e;
     --black:#040810;
-    --line:#1c3356;
+    --line:#35507f;
     --mono:'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
     --sans:'IBM Plex Sans', -apple-system, 'Segoe UI', sans-serif;
   }
@@ -125,6 +126,36 @@
   .seq-step.active{ opacity:1; }
   .seq-step .step-chip, .seq-step .seq-arrow{ transition:opacity .3s; }
 
+  /* ring pulse: a node actively doing work right now */
+  .ring-pulse{ animation:ringPulse 1.8s ease-out infinite; transform-box:fill-box; transform-origin:center; }
+  @keyframes ringPulse{
+    0%{ stroke-opacity:.9; transform:scale(1); }
+    100%{ stroke-opacity:0; transform:scale(1.6); }
+  }
+
+  /* staggered cell reveal, driven by --d custom property per element */
+  .cell-reveal{ opacity:0; animation:cellReveal .5s ease forwards; animation-delay:var(--d,0s); }
+  @keyframes cellReveal{ to{ opacity:1; } }
+
+  /* generic flowing-particle along a path, paired with <animateMotion> */
+  .particle{ filter:drop-shadow(0 0 3px currentColor); }
+
+  /* offset ticker: a small number that increments visually */
+  .tick-blink{ animation:tickBlink 1.4s steps(2) infinite; }
+  @keyframes tickBlink{ 50%{ opacity:.35; } }
+
+  /* badge for done/gap readiness items */
+  .ready-row{ display:flex; align-items:flex-start; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .ready-row:last-child{ border-bottom:none; }
+  .ready-badge{
+    flex:0 0 auto; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-family:var(--mono); font-size:12px; font-weight:700; margin-top:1px;
+  }
+  .ready-badge.done{ background:rgba(138,237,176,.16); color:var(--green); border:1px solid var(--green); }
+  .ready-badge.gap{ background:rgba(249,208,94,.14); color:var(--yellow); border:1px solid var(--yellow); }
+  .ready-text b{ color:var(--ink); }
+  .ready-text span{ display:block; font-size:12.5px; color:var(--ink-dim); margin-top:2px; }
+
   /* legend chips */
   .legend{ display:flex; flex-wrap:wrap; gap:18px; margin-top:22px; font-family:var(--mono); font-size:12px; color:var(--ink-dim); }
   .legend span{ display:inline-flex; align-items:center; gap:7px; }
@@ -179,8 +210,9 @@
   <div class="rail-tick" data-target="act1" data-label="ACT I · PIPELINE"></div>
   <div class="rail-tick" data-target="act2" data-label="ACT II · STORAGE"></div>
   <div class="rail-tick" data-target="act3" data-label="ACT III · QUERY PATH"></div>
-  <div class="rail-tick" data-target="act4" data-label="ACT IV · HA TOPOLOGY"></div>
-  <div class="rail-tick" data-target="act5" data-label="ACT V · END TO END"></div>
+  <div class="rail-tick" data-target="act4" data-label="ACT IV · CONSUMER GROUPS"></div>
+  <div class="rail-tick" data-target="act5" data-label="ACT V · PRODUCTION HA"></div>
+  <div class="rail-tick" data-target="act6" data-label="ACT VI · END TO END"></div>
 </div>
 
 <main>
@@ -203,11 +235,12 @@
   <div class="hero-content">
     <div class="eyebrow">WAREHOUSE DASHBOARD POC · APACHE PINOT 1.6.0</div>
     <h1>Inside the <span class="accent">query</span>,<br/>from byte to broker.</h1>
-    <p class="sub">Five acts, most granular first and last: the open-source pipeline this project sits inside, how Pinot actually stores a row on disk, the exact hop-by-hop sequence a query takes, the production HA topology we deployed on <span class="mono">kind</span>, and the full end-to-end flow connecting all of it.</p>
+    <p class="sub">Six acts, most granular first and last: the open-source pipeline this project sits inside, how Pinot actually stores a row on disk, the exact hop-by-hop sequence a query takes, which server consumes which Kafka partition, the production HA topology we deployed on <span class="mono">kind</span>, and the full end-to-end flow connecting all of it.</p>
     <div class="meta-row">
-      <span><b>5</b> acts</span>
-      <span><b>10</b> pods, 5 kind nodes</span>
-      <span><b>4</b> Pinot servers · <b>2</b> brokers</span>
+      <span><b>6</b> acts</span>
+      <span><b>15</b> pods, 5 kind nodes</span>
+      <span><b>4</b> servers · <b>3</b> controllers · <b>3</b> ZK · <b>1</b> minion</span>
+      <span><b>8</b> Kafka partitions · replication <b>×3</b></span>
       <span>segment format <b>V3</b></span>
     </div>
   </div>
@@ -432,64 +465,96 @@
 
   <div class="diagram-frame">
     <figure>
-      <svg viewBox="0 0 900 560" role="img" aria-label="Sequence diagram: client to broker, broker scatters to three servers, servers execute locally, broker merges, response returns to client">
+      <svg viewBox="0 0 1040 920" role="img" aria-label="Granular eleven-step sequence diagram: client to broker, broker consults ZooKeeper routing state, selects one replica group, scatters to its three servers, each filters joins and aggregates locally, partials return, broker merges, response returns to client">
         <g font-size="11.5">
           <!-- lifelines -->
           <g stroke="var(--line)" stroke-width="1.5">
-            <line x1="70" y1="60" x2="70" y2="520"/>
-            <line x1="260" y1="60" x2="260" y2="520"/>
-            <line x1="470" y1="60" x2="470" y2="520"/>
-            <line x1="620" y1="60" x2="620" y2="520"/>
-            <line x1="770" y1="60" x2="770" y2="520"/>
+            <line x1="60" y1="60" x2="60" y2="860"/>
+            <line x1="240" y1="60" x2="240" y2="860"/>
+            <line x1="930" y1="60" x2="930" y2="300"/>
+            <line x1="470" y1="60" x2="470" y2="860"/>
+            <line x1="620" y1="60" x2="620" y2="860"/>
+            <line x1="770" y1="60" x2="770" y2="860"/>
           </g>
-          <rect class="box" x="20" y="24" width="100" height="36" rx="6"/><text x="70" y="47" text-anchor="middle" class="node-title lbl-sans">Client</text>
-          <rect class="box box-yellow" x="210" y="24" width="100" height="36" rx="6"/><text x="260" y="47" text-anchor="middle" class="node-title">Broker</text>
+          <rect class="box" x="10" y="24" width="100" height="36" rx="6"/><text x="60" y="47" text-anchor="middle" class="node-title lbl-sans">Client</text>
+          <rect class="box box-yellow" x="190" y="24" width="100" height="36" rx="6"/><text x="240" y="47" text-anchor="middle" class="node-title">Broker</text>
+          <rect class="box box-blue" x="880" y="24" width="100" height="36" rx="6"/><text x="930" y="47" text-anchor="middle" class="node-title lbl-sans">ZooKeeper</text>
           <rect class="box box-green" x="420" y="24" width="100" height="36" rx="6"/><text x="470" y="47" text-anchor="middle" class="node-title lbl-sans">Server A</text>
           <rect class="box box-green" x="570" y="24" width="100" height="36" rx="6"/><text x="620" y="47" text-anchor="middle" class="node-title lbl-sans">Server B</text>
           <rect class="box box-green" x="720" y="24" width="100" height="36" rx="6"/><text x="770" y="47" text-anchor="middle" class="node-title lbl-sans">Server C</text>
+          <!-- replica-group boundary around A/B/C -->
+          <rect x="405" y="90" width="380" height="650" rx="10" fill="none" stroke="var(--green)" stroke-opacity=".35" stroke-dasharray="3 5"/>
+          <text x="595" y="106" class="node-sub lbl-sans" text-anchor="middle" fill="var(--green)">replica group selected for this query (Act IV)</text>
         </g>
 
         <g id="seqSteps" font-size="11">
           <g class="seq-step" data-step="1">
-            <circle class="step-chip" cx="70" cy="90" r="13"/><text class="step-num" x="70" y="94" text-anchor="middle">1</text>
-            <line x1="83" y1="90" x2="257" y2="90" class="flow-line" marker-end="url(#arrowDim)"/>
-            <text x="170" y="82" class="arrow-lbl lbl-sans" text-anchor="middle">POST /query/sql</text>
+            <circle class="step-chip" cx="60" cy="130" r="13"/><text class="step-num" x="60" y="134" text-anchor="middle">1</text>
+            <line x1="73" y1="130" x2="237" y2="130" class="flow-line" marker-end="url(#arrowDim)"/>
+            <text x="150" y="122" class="arrow-lbl lbl-sans" text-anchor="middle">POST /query/sql</text>
           </g>
           <g class="seq-step" data-step="2">
-            <circle class="step-chip" cx="260" cy="130" r="13"/><text class="step-num" x="260" y="134" text-anchor="middle">2</text>
-            <text x="260" y="156" class="arrow-lbl lbl-sans" text-anchor="middle">parse SQL · consult routing table</text>
-            <text x="260" y="170" class="arrow-lbl lbl-sans" text-anchor="middle">(IdealState / ExternalView, from ZK)</text>
+            <circle class="step-chip" cx="240" cy="168" r="13"/><text class="step-num" x="240" y="172" text-anchor="middle">2</text>
+            <text x="240" y="190" class="arrow-lbl lbl-sans" text-anchor="middle">parse SQL, build logical plan</text>
           </g>
           <g class="seq-step" data-step="3">
-            <circle class="step-chip" cx="260" cy="210" r="13"/><text class="step-num" x="260" y="214" text-anchor="middle">3</text>
-            <line x1="273" y1="210" x2="467" y2="210" class="flow-line-green" marker-end="url(#arrowGreen)"/>
-            <line x1="273" y1="222" x2="617" y2="222" class="flow-line-green" marker-end="url(#arrowGreen)"/>
-            <line x1="273" y1="234" x2="767" y2="234" class="flow-line-green" marker-end="url(#arrowGreen)"/>
-            <text x="470" y="202" class="arrow-lbl lbl-sans" text-anchor="middle">scatter — only to servers holding a relevant segment</text>
+            <circle class="step-chip" cx="240" cy="220" r="13"/><text class="step-num" x="240" y="224" text-anchor="middle">3</text>
+            <line x1="253" y1="220" x2="927" y2="220" class="flow-line-blue dash-flow" marker-end="url(#arrowDim)"/>
+            <text x="585" y="212" class="arrow-lbl lbl-sans" text-anchor="middle">watch-synced read: IdealState + ExternalView (cached, not fetched per-query)</text>
           </g>
           <g class="seq-step" data-step="4">
-            <circle class="step-chip" cx="470" cy="280" r="13"/><text class="step-num" x="470" y="284" text-anchor="middle">4</text>
-            <circle class="step-chip" cx="620" cy="280" r="13"/><text class="step-num" x="620" y="284" text-anchor="middle">4</text>
-            <circle class="step-chip" cx="770" cy="280" r="13"/><text class="step-num" x="770" y="284" text-anchor="middle">4</text>
-            <text x="620" y="306" class="arrow-lbl lbl-sans" text-anchor="middle">each: local filter → local join (if dim-table, no shuffle) → partial aggregate</text>
+            <circle class="step-chip" cx="240" cy="260" r="13"/><text class="step-num" x="240" y="264" text-anchor="middle">4</text>
+            <text x="240" y="282" class="arrow-lbl lbl-sans" text-anchor="middle">strictReplicaGroup: pick ONE group</text>
+            <text x="240" y="296" class="arrow-lbl lbl-sans" text-anchor="middle">(round-robin across groups, not per-key)</text>
           </g>
           <g class="seq-step" data-step="5">
-            <line x1="467" y1="340" x2="273" y2="340" class="flow-line-blue" marker-end="url(#arrowDim)"/>
-            <line x1="617" y1="352" x2="273" y2="352" class="flow-line-blue" marker-end="url(#arrowDim)"/>
-            <line x1="767" y1="364" x2="273" y2="364" class="flow-line-blue" marker-end="url(#arrowDim)"/>
-            <circle class="step-chip" cx="260" cy="400" r="13"/><text class="step-num" x="260" y="404" text-anchor="middle">5</text>
-            <text x="260" y="330" class="arrow-lbl lbl-sans" text-anchor="middle">partial results return</text>
-            <text x="260" y="426" class="arrow-lbl lbl-sans" text-anchor="middle">broker reduce: merge partials,</text>
-            <text x="260" y="440" class="arrow-lbl lbl-sans" text-anchor="middle">apply ORDER BY / LIMIT</text>
+            <circle class="step-chip" cx="470" cy="340" r="13"/><text class="step-num" x="470" y="344" text-anchor="middle">5</text>
+            <circle class="step-chip" cx="620" cy="340" r="13"/><text class="step-num" x="620" y="344" text-anchor="middle">5</text>
+            <circle class="step-chip" cx="770" cy="340" r="13"/><text class="step-num" x="770" y="344" text-anchor="middle">5</text>
+            <line x1="253" y1="330" x2="467" y2="330" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <line x1="253" y1="336" x2="617" y2="336" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <line x1="253" y1="342" x2="767" y2="342" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
+            <text x="595" y="322" class="arrow-lbl lbl-sans" text-anchor="middle">scatter to that group's 3 servers only</text>
           </g>
           <g class="seq-step" data-step="6">
-            <circle class="step-chip" cx="70" cy="480" r="13"/><text class="step-num" x="70" y="484" text-anchor="middle">6</text>
-            <line x1="257" y1="480" x2="83" y2="480" class="flow-line" marker-end="url(#arrowDim)"/>
-            <text x="170" y="472" class="arrow-lbl lbl-sans" text-anchor="middle">final JSON result</text>
+            <circle class="step-chip" cx="470" cy="400" r="13" class="ring-pulse" fill="none" stroke="var(--green)"/>
+            <circle class="step-chip" cx="470" cy="400" r="13"/><text class="step-num" x="470" y="404" text-anchor="middle">6</text>
+            <circle class="step-chip" cx="620" cy="400" r="13"/><text class="step-num" x="620" y="404" text-anchor="middle">6</text>
+            <circle class="step-chip" cx="770" cy="400" r="13"/><text class="step-num" x="770" y="404" text-anchor="middle">6</text>
+            <text x="595" y="426" class="arrow-lbl lbl-sans" text-anchor="middle">local filter: inverted-index bitmap lookup (Act II)</text>
+          </g>
+          <g class="seq-step" data-step="7">
+            <circle class="step-chip" cx="470" cy="460" r="13"/><text class="step-num" x="470" y="464" text-anchor="middle">7</text>
+            <circle class="step-chip" cx="620" cy="460" r="13"/><text class="step-num" x="620" y="464" text-anchor="middle">7</text>
+            <circle class="step-chip" cx="770" cy="460" r="13"/><text class="step-num" x="770" y="464" text-anchor="middle">7</text>
+            <text x="595" y="486" class="arrow-lbl lbl-sans" text-anchor="middle">local join: dimension table already resident, zero network hop</text>
+          </g>
+          <g class="seq-step" data-step="8">
+            <circle class="step-chip" cx="470" cy="520" r="13"/><text class="step-num" x="470" y="524" text-anchor="middle">8</text>
+            <circle class="step-chip" cx="620" cy="520" r="13"/><text class="step-num" x="620" y="524" text-anchor="middle">8</text>
+            <circle class="step-chip" cx="770" cy="520" r="13"/><text class="step-num" x="770" y="524" text-anchor="middle">8</text>
+            <text x="595" y="546" class="arrow-lbl lbl-sans" text-anchor="middle">partial aggregate per server (upsert validity gate applied, Act II)</text>
+          </g>
+          <g class="seq-step" data-step="9">
+            <line x1="467" y1="580" x2="253" y2="580" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+            <line x1="617" y1="594" x2="253" y2="594" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+            <line x1="767" y1="608" x2="253" y2="608" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+            <circle class="step-chip" cx="240" cy="570" r="13"/><text class="step-num" x="240" y="574" text-anchor="middle">9</text>
+            <text x="350" y="570" class="arrow-lbl lbl-sans">3 partial results return</text>
+          </g>
+          <g class="seq-step" data-step="10">
+            <circle class="step-chip" cx="240" cy="660" r="13"/><text class="step-num" x="240" y="664" text-anchor="middle">10</text>
+            <text x="240" y="686" class="arrow-lbl lbl-sans" text-anchor="middle">broker reduce: merge partials,</text>
+            <text x="240" y="700" class="arrow-lbl lbl-sans" text-anchor="middle">apply ORDER BY / LIMIT</text>
+          </g>
+          <g class="seq-step" data-step="11">
+            <circle class="step-chip" cx="60" cy="760" r="13"/><text class="step-num" x="60" y="764" text-anchor="middle">11</text>
+            <line x1="237" y1="760" x2="73" y2="760" class="flow-line" marker-end="url(#arrowDim)"/>
+            <text x="150" y="752" class="arrow-lbl lbl-sans" text-anchor="middle">final JSON result</text>
           </g>
         </g>
       </svg>
-      <figcaption>Six hops, always. The <b style="color:var(--yellow)">Controller is not on this diagram</b> — it decided placement earlier and isn't touched per query (see Act IV).</figcaption>
+      <figcaption>Eleven hops, always, split out so each stage of Acts II and IV has a visible anchor point. The <b style="color:var(--yellow)">Controller is not on this diagram</b> — it decided placement earlier and isn't touched per query (see Act V).</figcaption>
     </figure>
   </div>
 
@@ -559,13 +624,136 @@
 <!-- ============================================================ ACT IV -->
 <section class="act" id="act4">
 <div class="wrap">
-  <div class="eyebrow">ACT IV — PRODUCTION HA</div>
-  <h2 class="act-title">The topology we actually deployed</h2>
-  <p class="act-thesis">1 kind control-plane + 4 worker nodes. Every break point below is real — this is the <span class="mono">kubectl get pods -n warehouse</span> output from this project, not a hypothetical.</p>
+  <div class="eyebrow">ACT IV — CONSUMER GROUPS</div>
+  <h2 class="act-title">Who actually consumes what</h2>
+  <p class="act-thesis"><span class="mono">orders</span> runs 8 Kafka partitions × 3 replicas = 24 (partition, replica) slots across our 4 real servers — <strong>6 slots per server</strong>, no server ever holding two replicas of the same partition. Watch one keyed message travel all the way from producer to its 3 consumers.</p>
 
   <div class="diagram-frame">
     <figure>
-      <svg viewBox="0 0 980 780" role="img" aria-label="HA topology: load balancer service in front of two broker pods, four server pods each on its own node, one controller, one zookeeper, feeding from kafka and postgres">
+      <svg viewBox="0 0 860 460" role="img" aria-label="A Kafka message keyed by order_id is hashed to partition 3, which is consumed in parallel by servers S3, S0 and S1 -- its three independent replicas">
+        <defs>
+          <path id="keyPath" d="M 40 70 C 160 70, 160 230, 300 230" />
+          <path id="fanA" d="M 300 230 C 400 230, 420 90, 470 90" />
+          <path id="fanB" d="M 300 230 C 400 230, 420 230, 470 230" />
+          <path id="fanC" d="M 300 230 C 400 230, 420 370, 470 370" />
+        </defs>
+        <g font-size="12">
+          <rect class="box box-green" x="10" y="40" width="130" height="60" rx="8"/>
+          <text x="75" y="64" class="node-title lbl-sans" text-anchor="middle">producer.py</text>
+          <text x="75" y="80" class="node-sub lbl-sans" text-anchor="middle">key = order_id</text>
+
+          <rect class="box box-yellow" x="250" y="200" width="110" height="60" rx="8"/>
+          <text x="305" y="224" class="node-title" text-anchor="middle">hash(key)</text>
+          <text x="305" y="240" class="node-sub lbl-sans" text-anchor="middle">→ Partition 3</text>
+
+          <rect class="box box-green" x="470" y="60" width="140" height="60" rx="8" class="ring-pulse" stroke="var(--green)"/>
+          <rect class="box box-green" x="470" y="60" width="140" height="60" rx="8"/>
+          <text x="540" y="84" class="node-title lbl-sans" text-anchor="middle">Server S3</text>
+          <text x="540" y="100" class="node-sub lbl-sans" text-anchor="middle">partition 3 · replica A</text>
+
+          <rect class="box box-green" x="470" y="200" width="140" height="60" rx="8" class="ring-pulse" stroke="var(--green)"/>
+          <rect class="box box-green" x="470" y="200" width="140" height="60" rx="8"/>
+          <text x="540" y="224" class="node-title lbl-sans" text-anchor="middle">Server S0</text>
+          <text x="540" y="240" class="node-sub lbl-sans" text-anchor="middle">partition 3 · replica B</text>
+
+          <rect class="box box-green" x="470" y="340" width="140" height="60" rx="8" class="ring-pulse" stroke="var(--green)"/>
+          <rect class="box box-green" x="470" y="340" width="140" height="60" rx="8"/>
+          <text x="540" y="364" class="node-title lbl-sans" text-anchor="middle">Server S1</text>
+          <text x="540" y="380" class="node-sub lbl-sans" text-anchor="middle">partition 3 · replica C</text>
+
+          <text x="700" y="90" class="node-sub lbl-sans">each reads the SAME</text>
+          <text x="700" y="104" class="node-sub lbl-sans">partition independently —</text>
+          <text x="700" y="118" class="node-sub lbl-sans">not a shared group,</text>
+          <text x="700" y="132" class="node-sub lbl-sans">no exclusive ownership</text>
+        </g>
+        <use href="#keyPath" class="flow-line" stroke="var(--yellow)" fill="none"/>
+        <use href="#fanA" class="flow-line-green" fill="none"/>
+        <use href="#fanB" class="flow-line-green" fill="none"/>
+        <use href="#fanC" class="flow-line-green" fill="none"/>
+        <circle r="5" class="particle" fill="var(--yellow)"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#keyPath"/></animateMotion></circle>
+        <circle r="4.5" class="particle" fill="var(--green)"><animateMotion dur="2s" begin="1.9s" repeatCount="indefinite"><mpath href="#fanA"/></animateMotion></circle>
+        <circle r="4.5" class="particle" fill="var(--green)"><animateMotion dur="2s" begin="1.9s" repeatCount="indefinite"><mpath href="#fanB"/></animateMotion></circle>
+        <circle r="4.5" class="particle" fill="var(--green)"><animateMotion dur="2s" begin="1.9s" repeatCount="indefinite"><mpath href="#fanC"/></animateMotion></circle>
+      </svg>
+      <figcaption>Not a classic Kafka consumer-group handoff. Each of S3/S0/S1 independently owns a full copy of partition 3's offset position — that independence is what Act II's segment-completion protocol (one builds, two download) keeps consistent.</figcaption>
+    </figure>
+  </div>
+
+  <div class="diagram-frame" style="margin-top:36px;">
+    <figure>
+      <svg viewBox="0 0 860 420" role="img" aria-label="Grid of 8 Kafka partitions by 4 servers showing which server holds which partition replica, 6 slots per server, no server holding two replicas of the same partition">
+        <g font-size="11">
+          <!-- column headers: partitions -->
+          <g class="lbl-sans" text-anchor="middle">
+            <text x="195" y="36">P0</text><text x="265" y="36">P1</text><text x="335" y="36">P2</text><text x="405" y="36">P3</text>
+            <text x="475" y="36">P4</text><text x="545" y="36">P5</text><text x="615" y="36">P6</text><text x="685" y="36">P7</text>
+          </g>
+          <!-- row headers: servers -->
+          <g class="lbl-sans" text-anchor="end">
+            <text x="130" y="94">Server S0</text>
+            <text x="130" y="164">Server S1</text>
+            <text x="130" y="234">Server S2</text>
+            <text x="130" y="304">Server S3</text>
+          </g>
+          <!-- grid cells: assigned = filled green, else faint -->
+          <g>
+            <!-- S0 row: P0,P2,P3,P4,P5,P7 -->
+            <rect class="box box-green cell-reveal" style="--d:.02s" x="170" y="60" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.04s" x="240" y="60" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.06s" x="310" y="60" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.08s" x="380" y="60" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.10s" x="450" y="60" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.12s" x="520" y="60" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.14s" x="590" y="60" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.16s" x="660" y="60" width="50" height="50" rx="6"/>
+            <!-- S1 row: P0,P1,P3,P4,P5,P6 -->
+            <rect class="box box-green cell-reveal" style="--d:.18s" x="170" y="130" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.20s" x="240" y="130" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.22s" x="310" y="130" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.24s" x="380" y="130" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.26s" x="450" y="130" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.28s" x="520" y="130" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.30s" x="590" y="130" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.32s" x="660" y="130" width="50" height="50" rx="6"/>
+            <!-- S2 row: P0,P1,P2,P5,P6,P7 -->
+            <rect class="box box-green cell-reveal" style="--d:.34s" x="170" y="200" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.36s" x="240" y="200" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.38s" x="310" y="200" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.40s" x="380" y="200" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.42s" x="450" y="200" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.44s" x="520" y="200" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.46s" x="590" y="200" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.48s" x="660" y="200" width="50" height="50" rx="6"/>
+            <!-- S3 row: P1,P2,P3,P4,P6,P7 -->
+            <rect class="box cell-reveal" style="--d:.50s" x="170" y="270" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.52s" x="240" y="270" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.54s" x="310" y="270" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.56s" x="380" y="270" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.58s" x="450" y="270" width="50" height="50" rx="6"/>
+            <rect class="box cell-reveal" style="--d:.60s" x="520" y="270" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.62s" x="590" y="270" width="50" height="50" rx="6"/>
+            <rect class="box box-green cell-reveal" style="--d:.64s" x="660" y="270" width="50" height="50" rx="6"/>
+          </g>
+          <text x="430" y="350" class="node-sub lbl-sans" text-anchor="middle">green = this server holds a replica of this partition &middot; 6 filled cells per row, every row — perfectly even</text>
+          <text x="430" y="368" class="node-sub lbl-sans" text-anchor="middle" fill="var(--yellow)">decision order: pick partition count for throughput first → size server count from (partitions × replicas) ÷ capacity per server second</text>
+        </g>
+      </svg>
+      <figcaption>24 total (partition, replica) slots ÷ 4 servers = 6 each, Helix-assigned so no row repeats a partition and no column stacks two replicas on one server.</figcaption>
+    </figure>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ ACT V -->
+<section class="act" id="act5">
+<div class="wrap">
+  <div class="eyebrow">ACT V — PRODUCTION HA</div>
+  <h2 class="act-title">The topology we actually deployed</h2>
+  <p class="act-thesis">1 kind control-plane + 4 worker nodes. Every break point below is real — this is the <span class="mono">kubectl get pods -n warehouse</span> output from this project, not a hypothetical. <strong>Updated after this session's HA pass:</strong> Controller and ZooKeeper are genuine 3-node quorums now, not single points of failure.</p>
+
+  <div class="diagram-frame">
+    <figure>
+      <svg viewBox="0 0 980 920" role="img" aria-label="HA topology: load balancer service in front of two broker pods, four server pods each on its own node, three controllers with leader election, a three-node ZooKeeper quorum, a minion for background tasks, feeding from kafka and postgres">
         <g font-size="12">
           <!-- client -->
           <rect class="box" x="390" y="10" width="200" height="40" rx="8"/>
@@ -612,27 +800,50 @@
             <text x="820" y="372" class="node-sub lbl-sans" text-anchor="middle">PVC 4Gi (local-path)</text>
           </g>
 
-          <!-- gap callout -->
-          <rect class="box" x="60" y="410" width="860" height="40" rx="8" stroke="var(--yellow)" stroke-dasharray="4 4"/>
-          <text x="490" y="434" class="node-sub lbl-sans" text-anchor="middle" fill="var(--yellow)">⚠ known gap: orders replicasPerPartition=1 → the 4 servers hold full dim copies, but orders itself isn't actually redundant yet</text>
+          <!-- resolved callout -->
+          <rect class="box box-green" x="60" y="410" width="860" height="36" rx="8"/>
+          <text x="490" y="433" class="node-sub lbl-sans" text-anchor="middle" fill="var(--green)">✓ resolved this session: orders replicasPerPartition 1→3, verified with a real rebalance call</text>
 
-          <!-- controller -->
-          <rect class="box box-blue" x="390" y="480" width="200" height="56" rx="8"/>
-          <text x="490" y="504" class="node-title" text-anchor="middle">pinot-controller (×1)</text>
-          <text x="490" y="520" class="node-sub lbl-sans" text-anchor="middle">PVC 2Gi — bump to 3 for quorum HA</text>
+          <!-- controllers x3, leader election -->
+          <text x="490" y="470" class="node-sub lbl-sans" text-anchor="middle" fill="var(--ink-dim)">StatefulSet · replicas:3 · Helix leader election</text>
+          <rect class="box box-blue glow-box" style="--glow:var(--blue)" x="250" y="480" width="150" height="56" rx="8"/>
+          <text x="325" y="502" class="node-title lbl-sans" text-anchor="middle">controller-0</text>
+          <text x="325" y="518" class="node-sub lbl-sans" text-anchor="middle">elected LEAD</text>
+          <rect class="box" x="415" y="480" width="150" height="56" rx="8"/>
+          <text x="490" y="502" class="node-title lbl-sans" text-anchor="middle">controller-1</text>
+          <text x="490" y="518" class="node-sub lbl-sans" text-anchor="middle">standby</text>
+          <rect class="box" x="580" y="480" width="150" height="56" rx="8"/>
+          <text x="655" y="502" class="node-title lbl-sans" text-anchor="middle">controller-2</text>
+          <text x="655" y="518" class="node-sub lbl-sans" text-anchor="middle">standby</text>
 
-          <!-- zk -->
-          <rect class="box box-blue" x="390" y="570" width="200" height="56" rx="8"/>
-          <text x="490" y="594" class="node-title" text-anchor="middle">ZooKeeper (×1)</text>
-          <text x="490" y="610" class="node-sub lbl-sans" text-anchor="middle">bump to 3/5 for quorum HA</text>
+          <!-- known gap: deep store still per-pod -->
+          <rect class="box" x="60" y="548" width="860" height="34" rx="8" stroke="var(--yellow)" stroke-dasharray="4 4"/>
+          <text x="490" y="570" class="node-sub lbl-sans" text-anchor="middle" fill="var(--yellow)">⚠ remaining gap: -dataDir deep store is still per-pod local disk, not shared — see Act II</text>
+
+          <!-- zk x3, quorum -->
+          <text x="490" y="608" class="node-sub lbl-sans" text-anchor="middle" fill="var(--ink-dim)">StatefulSet · replicas:3 · real quorum (tolerates 1 node loss)</text>
+          <rect class="box box-blue" x="250" y="618" width="150" height="56" rx="8"/>
+          <text x="325" y="640" class="node-title lbl-sans" text-anchor="middle">zookeeper-0</text>
+          <text x="325" y="656" class="node-sub lbl-sans" text-anchor="middle">follower</text>
+          <rect class="box box-blue glow-box" style="--glow:var(--blue)" x="415" y="618" width="150" height="56" rx="8"/>
+          <text x="490" y="640" class="node-title lbl-sans" text-anchor="middle">zookeeper-1</text>
+          <text x="490" y="656" class="node-sub lbl-sans" text-anchor="middle">LEADER</text>
+          <rect class="box box-blue" x="580" y="618" width="150" height="56" rx="8"/>
+          <text x="655" y="640" class="node-title lbl-sans" text-anchor="middle">zookeeper-2</text>
+          <text x="655" y="656" class="node-sub lbl-sans" text-anchor="middle">follower</text>
+
+          <!-- minion -->
+          <rect class="box box-yellow" x="390" y="700" width="200" height="50" rx="8"/>
+          <text x="490" y="722" class="node-title lbl-sans" text-anchor="middle">pinot-minion (×1)</text>
+          <text x="490" y="738" class="node-sub lbl-sans" text-anchor="middle">runs UpsertCompactionTask (Act II)</text>
 
           <!-- kafka / postgres -->
-          <rect class="box box-green" x="150" y="660" width="220" height="56" rx="8"/>
-          <text x="260" y="684" class="node-title lbl-sans" text-anchor="middle">Kafka (×1, in-cluster)</text>
-          <text x="260" y="700" class="node-sub lbl-sans" text-anchor="middle">topic: orders</text>
-          <rect class="box box-blue" x="610" y="660" width="220" height="56" rx="8"/>
-          <text x="720" y="684" class="node-title lbl-sans" text-anchor="middle">Postgres (×1, in-cluster)</text>
-          <text x="720" y="700" class="node-sub lbl-sans" text-anchor="middle">customers, products</text>
+          <rect class="box box-green" x="150" y="800" width="220" height="56" rx="8"/>
+          <text x="260" y="824" class="node-title lbl-sans" text-anchor="middle">Kafka (×1, in-cluster)</text>
+          <text x="260" y="840" class="node-sub lbl-sans" text-anchor="middle">topic: orders, 8 partitions</text>
+          <rect class="box box-blue" x="610" y="800" width="220" height="56" rx="8"/>
+          <text x="720" y="824" class="node-title lbl-sans" text-anchor="middle">Postgres (×1, in-cluster)</text>
+          <text x="720" y="840" class="node-sub lbl-sans" text-anchor="middle">customers, products</text>
         </g>
 
         <!-- connecting lines -->
@@ -644,10 +855,13 @@
           <line x1="430" y1="236" x2="430" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
           <line x1="560" y1="236" x2="590" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
           <line x1="600" y1="236" x2="760" y2="298" class="flow-line-green dash-flow" marker-end="url(#arrowGreen)"/>
-          <line x1="490" y1="450" x2="490" y2="478" class="flow-line-blue" marker-end="url(#arrowDim)"/>
-          <line x1="490" y1="536" x2="490" y2="568" class="flow-line-blue" marker-end="url(#arrowDim)"/>
-          <path d="M 260 660 L 260 440 L 160 440 L 160 392" class="flow-line-green dash-flow" fill="none" marker-end="url(#arrowGreen)"/>
-          <path d="M 720 660 L 720 440 L 820 440 L 820 392" class="flow-line-blue dash-flow" fill="none" marker-end="url(#arrowDim)"/>
+          <line x1="325" y1="536" x2="325" y2="616" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+          <line x1="490" y1="536" x2="490" y2="616" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+          <line x1="655" y1="536" x2="655" y2="616" class="flow-line-blue" marker-end="url(#arrowDim)"/>
+          <line x1="490" y1="674" x2="490" y2="698" class="flow-line-yellow dash-flow" marker-end="url(#arrowDim)"/>
+          <path d="M 260 800 L 260 440 L 160 440 L 160 392" class="flow-line-green dash-flow" fill="none" marker-end="url(#arrowGreen)"/>
+          <path d="M 720 800 L 720 440 L 820 440 L 820 392" class="flow-line-blue dash-flow" fill="none" marker-end="url(#arrowDim)"/>
+          <path d="M 490 750 L 490 775 L 160 775 L 160 392" class="flow-line-yellow dash-flow" fill="none" marker-end="url(#arrowDim)"/>
         </g>
       </svg>
       <figcaption>k8s's own control-plane (API server, scheduler, etcd) is a separate thing entirely from "pinot-controller" above — it runs no Pinot pods and isn't drawn here.</figcaption>
@@ -659,15 +873,51 @@
     <span><span class="swatch" style="background:var(--green)"></span>data-holding tier (replicated where it matters)</span>
     <span><span class="swatch" style="background:var(--blue)"></span>control-plane / metadata tier</span>
   </div>
+
+  <div class="diagram-frame" style="margin-top:36px; padding:22px 26px;">
+    <h4 class="mono" style="font-size:14px; color:var(--ink); margin-bottom:6px;">Production-readiness checklist — this session's actual work</h4>
+    <div class="ready-row">
+      <div class="ready-badge done">✓</div>
+      <div class="ready-text"><b>Controller HA</b> — 1 → 3 replicas, Helix leader election verified (one LEAD, two standby).</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge done">✓</div>
+      <div class="ready-text"><b>ZooKeeper HA</b> — 1 → 3-node real quorum, confirmed via <span class="mono">zkServer.sh status</span> (1 leader, 2 followers).</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge done">✓</div>
+      <div class="ready-text"><b>orders replication</b> — <span class="mono">replicasPerPartition</span> 1 → 3, applied live with a verified rebalance.</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge done">✓</div>
+      <div class="ready-text"><b>Ingestion parallelism</b> — Kafka <span class="mono">orders</span> 1 → 8 partitions, confirmed spreading evenly across servers.</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge done">✓</div>
+      <div class="ready-text"><b>Query protection</b> — table quota <span class="mono">maxQueriesPerSecond: 15</span>, verified with a real 20-client burst returning genuine <span class="mono">429 TooManyRequests</span>.</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge done">✓</div>
+      <div class="ready-text"><b>Unbounded-query risk removed</b> — every dashboard query now carries a time predicate (the exact OOM pattern flagged in production-usage research).</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge gap">!</div>
+      <div class="ready-text"><b>UpsertCompactionTask</b> — Minion deployed, task config live, trigger calls succeed with no errors — but no completed compaction run was observed in-session. Wired, not yet proven.</div>
+    </div>
+    <div class="ready-row">
+      <div class="ready-badge gap">!</div>
+      <div class="ready-text"><b>Deep store</b> — still a per-controller-pod local PVC, not S3/MinIO. 3 controllers means 3 independent local disks, not 3 copies of the same data.</div>
+    </div>
+  </div>
 </div>
 </section>
 
-<!-- ============================================================ ACT V -->
-<section class="act" id="act5">
+<!-- ============================================================ ACT VI -->
+<section class="act" id="act6">
 <div class="wrap">
-  <div class="eyebrow">ACT V — MOST GRANULAR</div>
+  <div class="eyebrow">ACT VI — MOST GRANULAR</div>
   <h2 class="act-title">End to end, every hop</h2>
-  <p class="act-thesis">Both production paths from Acts I–IV, joined at the broker, rendered on the dashboard. Scroll right for the full width.</p>
+  <p class="act-thesis">Both production paths from Acts I–V, joined at the broker, rendered on the dashboard. Scroll right for the full width.</p>
 
   <div class="diagram-frame" style="padding:28px 16px;">
     <figure>
@@ -681,11 +931,11 @@
 
           <rect class="box box-green" x="200" y="30" width="150" height="56" rx="8"/>
           <text x="275" y="54" class="node-title lbl-sans" text-anchor="middle">Kafka: orders</text>
-          <text x="275" y="70" class="node-sub lbl-sans" text-anchor="middle">1 partition</text>
+          <text x="275" y="70" class="node-sub lbl-sans" text-anchor="middle">8 partitions, key=order_id</text>
 
           <rect class="box box-green" x="390" y="30" width="170" height="56" rx="8"/>
           <text x="475" y="54" class="node-title lbl-sans" text-anchor="middle">consuming segment</text>
-          <text x="475" y="70" class="node-sub lbl-sans" text-anchor="middle">mutable, in-memory, 1 server</text>
+          <text x="475" y="70" class="node-sub lbl-sans" text-anchor="middle">mutable, per partition × 3 replicas</text>
 
           <rect class="box box-yellow" x="600" y="30" width="150" height="56" rx="8"/>
           <text x="675" y="54" class="node-title lbl-sans" text-anchor="middle">flush threshold</text>
@@ -713,7 +963,7 @@
           <text x="695" y="180" class="node-sub lbl-sans" text-anchor="middle">REFRESH, whole-segment swap</text>
 
           <!-- row 3: 4 servers -->
-          <text x="490" y="235" class="node-sub lbl-sans" text-anchor="middle" fill="var(--ink-dim)">replicated to all 4 server pods (allservers placement) · one orders shard lives on just one of them today</text>
+          <text x="490" y="235" class="node-sub lbl-sans" text-anchor="middle" fill="var(--ink-dim)">dims replicated to all 4 server pods (allservers) · orders now 3x-replicated across them too (Act IV)</text>
           <g>
             <rect class="box box-green" x="1020" y="30" width="160" height="150" rx="8"/>
             <text x="1100" y="54" class="node-title lbl-sans" text-anchor="middle">Server 0</text>
@@ -795,7 +1045,7 @@
 <footer>
   <div class="wrap">
     <p class="mono">dashboard-poc · Kafka 4.4.0 · Apache Pinot 1.6.0 · PostgreSQL 19 · kind (Kubernetes 1.37.0) · SvelteKit</p>
-    <p style="margin-top:6px;">Diagrams reflect the actual deployed state of this project at time of writing, including the open replicasPerPartition gap flagged in Act IV.</p>
+    <p style="margin-top:6px;">Diagrams reflect the actual deployed state of this project at time of writing, including the two remaining gaps flagged honestly in Act V's production-readiness panel (unproven compaction run, per-pod deep store).</p>
   </div>
 </footer>
 </main>
@@ -811,7 +1061,7 @@
 
   // rail active tracking
   var ticks = document.querySelectorAll('.rail-tick');
-  var targets = ['hero','act1','act2','act3','act4','act5'].map(function(id){ return document.getElementById(id); });
+  var targets = ['hero','act1','act2','act3','act4','act5','act6'].map(function(id){ return document.getElementById(id); });
   ticks.forEach(function(t){
     t.addEventListener('click', function(){
       var el = document.getElementById(t.dataset.target);

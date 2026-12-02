@@ -53,6 +53,8 @@ npm run dev
 
 Pinot's own query console is at `http://localhost:9000/#/query` if you want to run ad-hoc SQL directly.
 
+For the HA version of this stack on Kubernetes (`kind`) instead of plain Docker Compose, see `k8s/` — `k8s/deploy.sh` targets whatever cluster is already current in your kubeconfig, and `kind create cluster` can be backed by either Docker (default) or Podman (`bash k8s/create-cluster-podman.sh`).
+
 ## What to look at
 
 - **Orders by status** — a live `GROUP BY` straight off the upsert table. Every order_id has exactly one current row; the simulator overwrites it in place as status advances.
