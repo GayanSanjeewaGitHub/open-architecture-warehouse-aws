@@ -105,6 +105,8 @@ bash k8s/create-cluster-podman.sh
 
 This does the same two steps as B1 (cluster create + `deploy.sh`), just with `KIND_EXPERIMENTAL_PROVIDER=podman` set so `kind` hosts its nodes on Podman instead of Docker. It also starts the Podman machine (the Linux VM Podman runs in on Windows/Mac, same role as Docker Desktop's WSL2 backend) if it isn't already running. `k8s/deploy.sh` itself is pure `kubectl` and doesn't change between the two — nothing downstream of cluster creation cares which runtime is underneath.
 
+**Known issue on Windows**, hit and documented while verifying this script: Podman 5.8.10 via winget can fail all container networking with `netavark ... nftables error`, an upstream Podman/WSL2 kernel compatibility gap, not specific to kind. See the comment block at the top of `k8s/create-cluster-podman.sh` for exactly what was tried and what didn't fix it.
+
 ### After either B1 or B2
 
 ```bash
