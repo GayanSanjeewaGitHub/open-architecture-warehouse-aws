@@ -1,0 +1,1113 @@
+<title>Pipeline Fault Lines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,400;0,500;0,600;1,400;1,500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --bg: #EEF0EA;
+    --surface: #FAFBF6;
+    --surface-raised: #FFFFFF;
+    --ink: #1C2420;
+    --ink-muted: #5B655C;
+    --ink-faint: #8A9288;
+    --line: #D4D8CC;
+    --line-strong: #B9C0AF;
+    --accent: #B5652B;
+    --accent-ink: #7A4318;
+    --accent-2: #2C6E72;
+    --accent-2-ink: #1B494C;
+    --danger: #A23B3B;
+    --good: #3E7A52;
+    --shadow: 0 1px 2px rgba(28,36,32,0.06), 0 8px 24px -12px rgba(28,36,32,0.18);
+  }
+
+  :root:not([data-theme="light"]) {
+    @media (prefers-color-scheme: dark) {
+      --bg: #141917;
+      --surface: #1A201C;
+      --surface-raised: #1F2622;
+      --ink: #E7E9E2;
+      --ink-muted: #9AA498;
+      --ink-faint: #6D7570;
+      --line: #2E3730;
+      --line-strong: #3C463D;
+      --accent: #E2914F;
+      --accent-ink: #F2B780;
+      --accent-2: #5FB0B4;
+      --accent-2-ink: #8AC9CC;
+      --danger: #D97A7A;
+      --good: #6FBE8C;
+      --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px -12px rgba(0,0,0,0.5);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #141917;
+    --surface: #1A201C;
+    --surface-raised: #1F2622;
+    --ink: #E7E9E2;
+    --ink-muted: #9AA498;
+    --ink-faint: #6D7570;
+    --line: #2E3730;
+    --line-strong: #3C463D;
+    --accent: #E2914F;
+    --accent-ink: #F2B780;
+    --accent-2: #5FB0B4;
+    --accent-2-ink: #8AC9CC;
+    --danger: #D97A7A;
+    --good: #6FBE8C;
+    --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 24px -12px rgba(0,0,0,0.5);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+
+  a { color: var(--accent-2-ink); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  a:hover { color: var(--accent); }
+  a:focus-visible, summary:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  h1, h2, h3 {
+    font-family: "Newsreader", ui-serif, Georgia, serif;
+    text-wrap: balance;
+    color: var(--ink);
+    font-weight: 500;
+    margin: 0;
+  }
+
+  .mono {
+    font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  }
+
+  .label {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+
+  /* ---------- shell layout ---------- */
+  .shell {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+
+  @media (max-width: 920px) {
+    .shell { grid-template-columns: 1fr; }
+  }
+
+  nav.toc {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 2.25rem 1.25rem 2rem 1.75rem;
+    border-right: 1px solid var(--line);
+  }
+
+  @media (max-width: 920px) {
+    nav.toc {
+      position: static;
+      height: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--line);
+      padding: 1.5rem 1.5rem 1.25rem;
+    }
+  }
+
+  .toc-brand {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 1.75rem;
+  }
+
+  .toc-brand .mark {
+    color: var(--accent);
+    font-size: 1.1rem;
+  }
+
+  .toc-brand .name {
+    font-family: "Newsreader", serif;
+    font-size: 1.05rem;
+    font-style: italic;
+    color: var(--ink);
+  }
+
+  .toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    counter-reset: stage;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .toc li { counter-increment: stage; }
+
+  .toc a {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+    padding: 0.45rem 0.4rem;
+    border-radius: 6px;
+    color: var(--ink-muted);
+    text-decoration: none;
+    font-size: 0.88rem;
+    line-height: 1.3;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .toc a::before {
+    content: counter(stage, decimal-leading-zero);
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.75rem;
+    color: var(--accent-2-ink);
+    flex: none;
+    padding-top: 0.05rem;
+  }
+
+  .toc a:hover { background: var(--surface); color: var(--ink); }
+
+  .toc-foot {
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.78rem;
+    color: var(--ink-faint);
+    line-height: 1.5;
+  }
+
+  main { min-width: 0; }
+
+  /* ---------- hero ---------- */
+  .hero {
+    padding: 4rem 3rem 2.5rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  @media (max-width: 720px) { .hero { padding: 2.75rem 1.5rem 2rem; } }
+
+  .hero .eyebrow {
+    color: var(--accent-ink);
+    margin-bottom: 0.9rem;
+  }
+
+  .hero h1 {
+    font-size: clamp(2.1rem, 4.4vw, 3.1rem);
+    line-height: 1.08;
+    max-width: 16ch;
+  }
+
+  .hero h1 em { font-style: italic; color: var(--accent-ink); }
+
+  .hero .dek {
+    margin-top: 1.1rem;
+    max-width: 62ch;
+    font-size: 1.1rem;
+    color: var(--ink-muted);
+  }
+
+  .hero .dek strong { color: var(--ink); font-weight: 600; }
+
+  .hero .meta-row {
+    margin-top: 1.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.75rem;
+  }
+
+  .meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .meta-item .label { color: var(--ink-faint); }
+  .meta-item .value { font-family: "IBM Plex Mono", monospace; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+
+  /* ---------- diagram ---------- */
+  .diagram-wrap {
+    padding: 0 3rem 3rem;
+  }
+  @media (max-width: 720px) { .diagram-wrap { padding: 0 1.5rem 2rem; } }
+
+  .diagram-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .diagram-scroll svg { display: block; min-width: 1180px; }
+
+  .node-box { fill: var(--surface-raised); stroke: var(--line-strong); }
+  .node-box:hover { stroke: var(--accent-2); cursor: pointer; }
+  .node-label { font-family: "IBM Plex Mono", monospace; font-size: 11px; fill: var(--ink); }
+  .node-sub { font-family: "IBM Plex Sans", sans-serif; font-size: 10.5px; fill: var(--ink-muted); }
+  .flow-line { stroke: var(--line-strong); stroke-width: 1.5; fill: none; }
+  .flow-num { font-family: "IBM Plex Mono", monospace; font-size: 10px; fill: var(--accent-2-ink); }
+
+  /* ---------- stage sections ---------- */
+  section.stage {
+    padding: 3rem 3rem;
+    border-bottom: 1px solid var(--line);
+    scroll-margin-top: 1rem;
+  }
+  @media (max-width: 720px) { section.stage { padding: 2.25rem 1.5rem; } }
+
+  .stage-head {
+    display: flex;
+    gap: 1.25rem;
+    align-items: baseline;
+    margin-bottom: 0.6rem;
+  }
+
+  .stage-num {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.95rem;
+    color: var(--accent-2-ink);
+    flex: none;
+  }
+
+  .stage-head h2 {
+    font-size: 1.65rem;
+  }
+
+  .stage-services {
+    margin: 0.75rem 0 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .svc-chip {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.03em;
+    color: var(--ink-muted);
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    padding: 0.2rem 0.5rem;
+  }
+
+  .stage-intro {
+    max-width: 68ch;
+    color: var(--ink-muted);
+    margin-bottom: 1.75rem;
+  }
+
+  /* ---------- issue cards ---------- */
+  .issues { display: flex; flex-direction: column; gap: 0.7rem; }
+
+  details.issue {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent-2);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+  }
+
+  details.issue[open] { border-left-color: var(--accent); }
+
+  details.issue summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 0.95rem 1.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+  }
+
+  details.issue summary::-webkit-details-marker { display: none; }
+
+  .issue-chevron {
+    flex: none;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-right: 2px solid var(--ink-faint);
+    border-bottom: 2px solid var(--ink-faint);
+    transform: rotate(-45deg);
+    transition: transform 0.18s ease;
+  }
+  details.issue[open] .issue-chevron { transform: rotate(45deg); }
+
+  .issue-title {
+    font-weight: 600;
+    font-size: 0.98rem;
+    flex: 1;
+  }
+
+  .issue-tag {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    color: var(--accent-ink);
+    white-space: nowrap;
+  }
+
+  .issue-body {
+    padding: 0 1.2rem 1.3rem 1.2rem;
+    display: grid;
+    gap: 0.95rem;
+  }
+
+  .issue-row {
+    display: grid;
+    grid-template-columns: 110px minmax(0,1fr);
+    gap: 1rem;
+    align-items: baseline;
+  }
+  @media (max-width: 640px) {
+    .issue-row { grid-template-columns: 1fr; gap: 0.3rem; }
+  }
+
+  .issue-row .k {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding-top: 0.15rem;
+  }
+  .issue-row.scenario .k { color: var(--ink-faint); }
+  .issue-row.why .k { color: var(--danger); }
+  .issue-row.fix .k { color: var(--good); }
+  .issue-row.evidence .k { color: var(--accent-2-ink); }
+
+  .issue-row .v { font-size: 0.93rem; color: var(--ink); }
+  .issue-row.evidence .v { font-size: 0.85rem; color: var(--ink-muted); }
+  .issue-row.evidence a { font-size: 0.85rem; }
+
+  /* ---------- sources / footer ---------- */
+  footer.sources {
+    padding: 2.75rem 3rem 4rem;
+  }
+  @media (max-width: 720px) { footer.sources { padding: 2rem 1.5rem 3rem; } }
+
+  footer.sources h2 { font-size: 1.3rem; margin-bottom: 1rem; }
+
+  .source-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.4rem 1.5rem;
+    font-size: 0.85rem;
+  }
+  .source-grid a { color: var(--ink-muted); }
+  .source-grid a:hover { color: var(--accent); }
+
+  footer.sources .closing {
+    margin-top: 2.25rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--line);
+    color: var(--ink-faint);
+    font-size: 0.85rem;
+    max-width: 68ch;
+  }
+</style>
+
+<div class="shell">
+  <nav class="toc">
+    <div class="toc-brand"><span class="mark">⚙</span><span class="name">Fault Lines</span></div>
+    <ol>
+      <li><a href="#s1">Source pulls &amp; Glue extraction</a></li>
+      <li><a href="#s2">Streaming via Firehose</a></li>
+      <li><a href="#s3">S3 landing &amp; event notifications</a></li>
+      <li><a href="#s4">SQS buffer / trigger layer</a></li>
+      <li><a href="#s5">EMR processing</a></li>
+      <li><a href="#s6">Bronze: small files, partitions, governance</a></li>
+      <li><a href="#s7">dbt at scale</a></li>
+      <li><a href="#s8">Silver/Gold &amp; SQL engines</a></li>
+      <li><a href="#s9">Downstream sync &amp; lakehouse ops</a></li>
+    </ol>
+    <div class="toc-foot">41 documented failure modes across the 9 stages of a mainframe/OLTP/SaaS → S3 → EMR → lakehouse pipeline, each with a cited real-world case and the fix teams actually shipped.</div>
+  </nav>
+
+  <main>
+    <div class="hero">
+      <div class="label eyebrow">Reference architecture · failure catalog</div>
+      <h1>Where this <em>pipeline</em> actually breaks</h1>
+      <p class="dek">You described a 9-hop path: AS400 / Postgres / Slack pulled by <strong>Python + Glue</strong>, plus a <strong>Kinesis Firehose</strong> stream, both landing in S3; an <strong>S3 event → SQS → EMR</strong> chain builds a partitioned Parquet <strong>Bronze</strong> layer; <strong>dbt</strong> carries it through Silver/Gold into a downstream SQL store. Every hop in that chain has a documented failure mode at scale. This catalogs them — scenario, root cause, the case it actually happened in, and the fix that shipped.</p>
+      <div class="meta-row">
+        <div class="meta-item"><span class="label">Stages covered</span><span class="value">09</span></div>
+        <div class="meta-item"><span class="label">Failure modes</span><span class="value">41</span></div>
+        <div class="meta-item"><span class="label">Cited sources</span><span class="value">36</span></div>
+      </div>
+    </div>
+
+    <div class="diagram-wrap">
+      <div class="diagram-scroll">
+        <svg viewBox="0 0 1180 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Pipeline diagram from sources through bronze to gold">
+          <!-- connecting line -->
+          <path class="flow-line" d="M 70 95 H 1110"></path>
+          <!-- nodes -->
+          <!-- 1 sources -->
+          <g>
+            <rect class="node-box" x="20" y="60" width="130" height="70" rx="6"></rect>
+            <text class="node-label" x="85" y="88" text-anchor="middle">AS400 · PG · Slack</text>
+            <text class="node-sub" x="85" y="104" text-anchor="middle">source systems</text>
+            <a href="#s1"><rect x="20" y="60" width="130" height="70" fill="transparent"></rect></a>
+          </g>
+          <!-- 2 glue/firehose -->
+          <g>
+            <rect class="node-box" x="185" y="40" width="130" height="50" rx="6"></rect>
+            <text class="node-label" x="250" y="69" text-anchor="middle">Glue + Python</text>
+            <a href="#s1"><rect x="185" y="40" width="130" height="50" fill="transparent"></rect></a>
+          </g>
+          <g>
+            <rect class="node-box" x="185" y="100" width="130" height="50" rx="6"></rect>
+            <text class="node-label" x="250" y="129" text-anchor="middle">Firehose stream</text>
+            <a href="#s2"><rect x="185" y="100" width="130" height="50" fill="transparent"></rect></a>
+          </g>
+          <!-- 3 S3 landing -->
+          <g>
+            <rect class="node-box" x="350" y="60" width="120" height="70" rx="6"></rect>
+            <text class="node-label" x="410" y="88" text-anchor="middle">S3 landing</text>
+            <text class="node-sub" x="410" y="104" text-anchor="middle">+ event notify</text>
+            <a href="#s3"><rect x="350" y="60" width="120" height="70" fill="transparent"></rect></a>
+          </g>
+          <!-- 4 SQS -->
+          <g>
+            <rect class="node-box" x="505" y="60" width="100" height="70" rx="6"></rect>
+            <text class="node-label" x="555" y="88" text-anchor="middle">SQS</text>
+            <text class="node-sub" x="555" y="104" text-anchor="middle">buffer</text>
+            <a href="#s4"><rect x="505" y="60" width="100" height="70" fill="transparent"></rect></a>
+          </g>
+          <!-- 5 EMR -->
+          <g>
+            <rect class="node-box" x="640" y="60" width="100" height="70" rx="6"></rect>
+            <text class="node-label" x="690" y="88" text-anchor="middle">EMR</text>
+            <text class="node-sub" x="690" y="104" text-anchor="middle">process</text>
+            <a href="#s5"><rect x="640" y="60" width="100" height="70" fill="transparent"></rect></a>
+          </g>
+          <!-- 6 bronze -->
+          <g>
+            <rect class="node-box" x="775" y="60" width="120" height="70" rx="6"></rect>
+            <text class="node-label" x="835" y="88" text-anchor="middle">Bronze</text>
+            <text class="node-sub" x="835" y="104" text-anchor="middle">Parquet · partitioned</text>
+            <a href="#s6"><rect x="775" y="60" width="120" height="70" fill="transparent"></rect></a>
+          </g>
+          <!-- 7 dbt -->
+          <g>
+            <rect class="node-box" x="930" y="40" width="110" height="50" rx="6"></rect>
+            <text class="node-label" x="985" y="69" text-anchor="middle">dbt</text>
+            <a href="#s7"><rect x="930" y="40" width="110" height="50" fill="transparent"></rect></a>
+          </g>
+          <!-- 8 silver/gold -->
+          <g>
+            <rect class="node-box" x="930" y="100" width="110" height="50" rx="6"></rect>
+            <text class="node-label" x="985" y="129" text-anchor="middle">Silver/Gold</text>
+            <a href="#s8"><rect x="930" y="100" width="110" height="50" fill="transparent"></rect></a>
+          </g>
+          <!-- 9 downstream -->
+          <g>
+            <rect class="node-box" x="1075" y="60" width="90" height="70" rx="6" stroke-dasharray="4 3"></rect>
+            <text class="node-label" x="1120" y="88" text-anchor="middle" font-size="10">RDS /</text>
+            <text class="node-label" x="1120" y="101" text-anchor="middle" font-size="10">DB2</text>
+            <a href="#s9"><rect x="1075" y="60" width="90" height="70" fill="transparent"></rect></a>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- ===================== STAGE 1 ===================== -->
+    <section class="stage" id="s1">
+      <div class="stage-head"><span class="stage-num">01</span><h2>Source pulls &amp; Glue extraction</h2></div>
+      <div class="stage-services">
+        <span class="svc-chip">AS400 / DB2 for i</span><span class="svc-chip">PostgreSQL</span><span class="svc-chip">Slack API</span><span class="svc-chip">AWS Glue</span><span class="svc-chip">Python</span>
+      </div>
+      <p class="stage-intro">Three sources, three completely different failure vocabularies — mainframe encoding, OLTP lock pressure, and SaaS rate limits — all funneled through the same Glue job pattern.</p>
+
+      <div class="issues">
+        <details class="issue" open>
+          <summary><span class="issue-chevron"></span><span class="issue-title">AS400 pulls return garbled/binary text instead of characters</span><span class="issue-tag">AS400</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A Glue/JDBC pull against DB2 for i returns corrupted text in fields that should be plain character data.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">DB2 for i tags columns with a CCSID; fields marked CCSID 65535 are treated as raw binary/EBCDIC by the JTOpen driver and are <em>not</em> auto-converted.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">IBM support notes on WebSphere JDBC binary corruption against AS/400; AWS re:Post thread on Glue throwing <code class="mono">CharConversionException</code> against DB2.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Append <code class="mono">;translate binary=true</code> to the JDBC URL to force per-column, CCSID-aware conversion; set <code class="mono">db2.jcc.charsetDecoderEncoder=3</code> to substitute replacement characters for anything left over.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Bulk AS400 pulls blow through connection/license limits</span><span class="issue-tag">AS400</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Scheduled Glue jobs open many concurrent JDBC sessions to the AS400 and hit connection ceilings or trigger DB2 Connect licensing cost.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">DB2 Connect requires a licensed activation jar, and each JDBC connection consumes IBM i capacity billed separately from AWS compute — most extractor scripts use plain <code class="mono">ConnectionPoolDataSource</code> instead of <code class="mono">AS400JDBCConnectionPool</code>, so pooling is effectively absent.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">IBM docs on AS400JDBCConnection pool classes; Talend/Qlik community threads on JDBC-to-AS400 pool configuration.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Use <code class="mono">AS400JDBCConnectionPool</code> explicitly, cap concurrent Glue DPUs/connections, and schedule pulls in off-peak CPU windows.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">No native CDC on the mainframe forces full-table snapshots</span><span class="issue-tag">AS400</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Teams fall back to nightly full extracts because DB2 for i has no lightweight change-stream comparable to Postgres logical replication.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">IBM i journaling exists but is operationally heavy and rarely exposed cleanly through JDBC; most connectors only recently gained incremental capture.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://github.com/bruin-data/ingestr/pull/1361" target="_blank" rel="noopener">ingestr PR #1361</a> adding native Db2-for-i support, explicitly to close this CDC gap.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Use journal-based CDC tooling where available, or fall back to watermark/incremental-key pulls plus periodic full reconciliation.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Glue worker OOMs pulling large Postgres tables</span><span class="issue-tag">POSTGRES</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A Glue job pulling a multi-million-row Postgres table dies with <code class="mono">OutOfMemoryError</code> / "container killed by YARN."</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Spark's JDBC reader defaults to one unpartitioned connection; without an explicit fetch size the driver buffers the <em>entire</em> result set client-side before Spark streams it.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://aws.amazon.com/blogs/big-data/how-to-access-and-analyze-on-premises-data-stores-using-aws-glue/" target="_blank" rel="noopener">AWS Big Data Blog</a> on accessing on-prem stores from Glue; AWS premium-support OOM article.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Use Glue DynamicFrames (cache ~1,000 rows at a time) plus <code class="mono">partitionColumn</code>/<code class="mono">lowerBound</code>/<code class="mono">upperBound</code>/<code class="mono">numPartitions</code> to parallelize the read.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">A stalled CDC replication slot fills the source disk</span><span class="issue-tag">POSTGRES</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A logical-replication CDC task is paused or breaks; the source Postgres disk fills within hours to a day.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">A logical replication slot pins WAL on the source until the consumer advances past it — Postgres won't recycle WAL a slot still needs, so a stalled consumer causes unbounded WAL growth.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://repost.aws/knowledge-center/dms-high-storage-consumption-postgresql" target="_blank" rel="noopener">AWS re:Post: high storage consumption from a DMS CDC task</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">CloudWatch storage alarms on the source, <code class="mono">max_slot_wal_keep_size</code> (PG13+) to cap retained WAL, and explicit <code class="mono">pg_drop_replication_slot</code> when a task is deleted, not just stopped.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Long extraction transactions block autovacuum on the OLTP source</span><span class="issue-tag">POSTGRES</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A long Glue pull run as one transaction causes table bloat and lock queuing on the very OLTP system it's meant to leave undisturbed.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">VACUUM can't remove dead tuples newer than the oldest active transaction's <code class="mono">xmin</code>; a long-open read pins that horizon for the whole cluster.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://www.netdata.cloud/guides/postgres/postgres-autovacuum-blocked-by-long-transaction/" target="_blank" rel="noopener">netdata.cloud: autovacuum blocked by a long-running transaction</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v"><code class="mono">REPEATABLE READ</code> snapshots kept short, reading from a replica instead of primary, and chunking the extract into smaller transactions.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Slack history polling hits tier rate limits and stalls</span><span class="issue-tag">SLACK</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A polling job calling <code class="mono">conversations.history</code> repeatedly gets HTTP 429s and stalls or silently drops data.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Non-Marketplace apps are capped at 1 request/minute returning ≤15 objects for history/replies; even Tier-3 apps are capped per-method, per-workspace, per-minute.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://api-ceilings.github.io/theceiling/slack.html" target="_blank" rel="noopener">Slack API tier reference</a>; GitHub issue on retry-after backoff for history polling.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Honor <code class="mono">Retry-After</code> with exponential backoff, and move from polling history to Events API subscriptions, which aren't bound by the same per-minute ceiling.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Slack webhook retries create duplicate events, or get the app disabled</span><span class="issue-tag">SLACK</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">The ingestion endpoint processes the same Slack event more than once, or Slack silently disables the event subscription.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Slack requires HTTP 200 within 3 seconds or retries the same event up to 3 times; a handler that finishes just past 3s is still "failed" and retried. &gt;95% delivery failure in 60 minutes auto-disables the subscription.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://hookdeck.com/webhooks/slack/guide-duplicates-ordering-retries-timeouts" target="_blank" rel="noopener">Hookdeck: Slack webhooks in production</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Acknowledge immediately and process asynchronously via a queue; deduplicate downstream on the payload's <code class="mono">event_id</code>.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Slack token rotation / scope drift breaks long-running jobs</span><span class="issue-tag">SLACK</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A long-running ingestion job suddenly gets <code class="mono">invalid_auth</code>, or stops receiving event types a new feature was supposed to add.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">With token rotation on, bot tokens expire every 12 hours and must be refreshed; adding a new event scope doesn't apply retroactively — existing installs need re-consent.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Hookdeck Slack webhook guide; Slack OAuth/event-subscription docs.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Automate refresh-token rotation on a sub-12-hour cycle; build a re-consent flow for scope additions instead of assuming old installs inherit them.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Glue's 10-minute billing floor inflates cost for many small jobs</span><span class="issue-tag">GLUE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Many short, frequent per-table extractor jobs cost far more than the actual compute used.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Glue bills a minimum DPU-time per run — 10 minutes on engine 0.9/1.0 (1 minute on 2.0+) at a 2-DPU floor — regardless of actual runtime, and defaults to 10 DPUs for batch Spark jobs.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Converging 2026 Glue pricing breakdowns (hevodata, cloudburn.io, eon.io).</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Consolidate many small per-table jobs into fewer larger ones, pin to engine 2.0+/3.0+ for the 1-minute floor, and right-size DPU allocation instead of accepting the default.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Job bookmarks silently reprocess or duplicate rows</span><span class="issue-tag">GLUE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A bookmarked incremental job unexpectedly reprocesses rows already ingested, or never advances at all.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Bookmarks require correct <code class="mono">job.init()</code>/<code class="mono">job.commit()</code> with a unique <code class="mono">transformation_ctx</code> per operator; they don't work with raw Spark DataFrames (DynamicFrames only); concurrency &gt;1 breaks ordering; bookmarks only commit on success, so a partial-write-then-retry duplicates downstream data.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://repost.aws/knowledge-center/glue-reprocess-data-job-bookmarks-enabled" target="_blank" rel="noopener">AWS re:Post: Glue reprocessing data with bookmarks enabled</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Force <code class="mono">MaxConcurrentRuns=1</code> on bookmarked jobs, use DynamicFrames consistently with unique context strings, and make downstream writes idempotent (upsert/merge).</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 2 ===================== -->
+    <section class="stage" id="s2">
+      <div class="stage-head"><span class="stage-num">02</span><h2>Streaming via Firehose</h2></div>
+      <div class="stage-services"><span class="svc-chip">Kinesis Data Firehose</span><span class="svc-chip">Lambda transform</span></div>
+      <p class="stage-intro">Firehose trades real-time delivery for two structural tradeoffs: buffer-interval-vs-size, and a hard ceiling on how many partition keys it can hold open at once.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Low-throughput streams generate hundreds of thousands of tiny S3 objects</span><span class="issue-tag">FIREHOSE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A low-volume stream (~5 MiB/min) produces hundreds of thousands of tiny files over a few weeks, crushing downstream query performance.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Firehose flushes on whichever threshold fires first — buffer size (1–128 MiB) or interval (60–900s). At low volume the interval always fires first, so size is never reached.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://aws.amazon.com/premiumsupport/knowledge-center/kinesis-small-files-s3/" target="_blank" rel="noopener">AWS: resolve Firehose creating multiple small S3 files</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Raise the buffer interval toward the 900s max and accept the added latency, or run a scheduled compaction job to merge small files after the fact.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Transformation Lambda timeouts quietly drop records into processing-failed</span><span class="issue-tag">FIREHOSE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A Lambda attached to Firehose for format normalization intermittently fails, and records vanish from the normal delivery path.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Firehose Lambda transforms cap at a 5-minute timeout; on timeout or throttling Firehose retries 3 times by default, then routes the batch to the S3 <code class="mono">processing-failed/</code> prefix.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://repost.aws/knowledge-center/lambda-kinesis-firehose" target="_blank" rel="noopener">AWS re:Post: troubleshoot Lambda-Firehose integration</a>; AWS Compute Blog on Firehose data transformation.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Monitor <code class="mono">ExecuteProcessing.Success/Errors</code>, provision enough Lambda concurrency, keep the transform fast, and build a reprocessing job that reads the failed-records prefix.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">High partition-key cardinality hits an undocumented Firehose ceiling</span><span class="issue-tag">FIREHOSE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A dynamically-partitioned stream (e.g. partitioned by source/table) starts dropping or delaying records once distinct partition keys grow.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Firehose has a real but loosely-documented limit of roughly 500–1,000 concurrently-active partition keys before it's forced to flush or reject records, on top of the base 5,000 records/sec or 5 MB/sec per-stream throughput limit.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://dev.to/dineshgowtham/kinesis-data-firehose-is-not-a-silver-bullet-how-undocumented-partition-key-limits-broke-our-5f77" target="_blank" rel="noopener">"Kinesis Firehose Is Not a Silver Bullet"</a> — DEV Community postmortem.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Reduce partition-key cardinality to coarser keys, request a throughput-limit increase, or split high-cardinality sources across multiple delivery streams.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">At-least-once delivery means duplicates are guaranteed, not edge-case</span><span class="issue-tag">FIREHOSE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">The same record shows up twice in Bronze with no obvious cause.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Kinesis/Firehose is explicitly at-least-once end to end — producer retries and consumer checkpoint replays both create duplicates by design, not by bug.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Conduktor / dev.to Kinesis architecture explainers on delivery semantics.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Idempotent, dedup-key writes at the consumer layer are mandatory regardless of which upstream Firehose issue is in play — this is a structural property, not a symptom to chase.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 3 ===================== -->
+    <section class="stage" id="s3">
+      <div class="stage-head"><span class="stage-num">03</span><h2>S3 landing &amp; event notifications</h2></div>
+      <div class="stage-services"><span class="svc-chip">S3 event notifications</span><span class="svc-chip">SNS fan-out</span></div>
+      <p class="stage-intro">S3 notifications are a convenient trigger, not a reliable inventory — AWS itself documents "probably once," not exactly once.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">One-rule-one-destination forces an SNS fan-out layer</span><span class="issue-tag">S3 EVENTS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Multiple consumers — the EMR trigger, audit logging, catalog registration — all need the same object-created event, but can't share one rule.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">A bucket supports up to 100 notification rules (non-adjustable), and each rule targets exactly one destination (one queue, topic, or Lambda).</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html" target="_blank" rel="noopener">AWS S3 event notification docs</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Route S3 → SNS topic → multiple SQS subscriptions. The pub/sub layer decouples consumers from each other instead of trying to multiply rules.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Notifications are "probably once," not exactly once</span><span class="issue-tag">S3 EVENTS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A file lands in S3 but the expected downstream processing never fires — or fires twice.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">AWS documents that notifications usually arrive in seconds but occasionally take much longer, and in rare cases can be dropped or delivered more than once; cross-key ordering is never guaranteed.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://www.hydrogen18.com/blog/aws-s3-event-notifications-probably-once.html" target="_blank" rel="noopener">"AWS S3 event notifications: probably once"</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Treat notifications as a trigger hint, not inventory — pair with periodic reconciliation (S3 Inventory or a Glue crawler diffing the bucket against the catalog) and make downstream processing idempotent.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Batch backfills generate an event storm the live path isn't sized for</span><span class="issue-tag">S3 EVENTS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A historical backfill from the Glue batch extractors produces thousands of near-simultaneous PUT events, overwhelming Lambda concurrency or saturating SQS consumers.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">The event-driven path was sized for incremental/streaming arrival rates, not for bulk-load bursts.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Reintech: S3 event notifications for real-time processing.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Let SQS absorb the burst as a shock absorber, and for true bulk backfills, bypass the event trigger entirely and kick off a direct batch EMR job instead.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 4 ===================== -->
+    <section class="stage" id="s4">
+      <div class="stage-head"><span class="stage-num">04</span><h2>SQS buffer / trigger layer</h2></div>
+      <div class="stage-services"><span class="svc-chip">Amazon SQS</span><span class="svc-chip">Standard &amp; FIFO</span></div>
+      <p class="stage-intro">SQS's at-least-once, visibility-timeout model was built for short-lived messages — EMR jobs that run for tens of minutes stress it in specific, predictable ways.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Long EMR jobs get dead-lettered purely from visibility-timeout churn</span><span class="issue-tag">SQS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A slow-but-healthy EMR job gets dead-lettered even though nothing actually failed.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Each visibility-timeout expiry counts as a "receive" toward <code class="mono">maxReceiveCount</code> — a long job that outlives the timeout gets treated as repeatedly failing. <code class="mono">ChangeMessageVisibility</code> also can't extend a message past 12 hours from first receive.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://blog.hosni.me/2022/09/sqs-dead-letter-queues-and-visibility.html" target="_blank" rel="noopener">"SQS DLQs and Visibility Timeout: What I Got Wrong"</a>; AWS SQS visibility-timeout docs.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">A heartbeat pattern — a background process periodically extends visibility only while the job is actually alive — plus tracking true completion via EMR step status, not SQS visibility, for jobs approaching the 12-hour ceiling.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">FIFO throughput caps conflict with streaming + backfill volume</span><span class="issue-tag">SQS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A queue chosen for ordering guarantees per domain/partition starts throttling under combined streaming + backfill load.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Standard FIFO caps at 300 msg/sec (3,000 batched); "high throughput mode" raises this to 1,500/15,000 — still a hard ceiling.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://aws.amazon.com/sqs/faqs/" target="_blank" rel="noopener">Amazon SQS FAQs</a>; encore.dev comparison of FIFO vs Standard.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Use Standard queues (unlimited throughput) and push ordering responsibility downstream — since Bronze is day/domain/region partitioned and EMR writes are idempotent, strict order usually isn't actually required.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">At-least-once delivery triggers duplicate EMR runs on the same object</span><span class="issue-tag">SQS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A consumer crashes after receiving a message but before deleting it; the message redelivers and the same source file gets processed twice.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">SQS guarantees at-least-once, not exactly-once, delivery — even FIFO's 5-minute dedup window doesn't close this gap for long-running consumers.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">AWS documentation on SQS at-least-once delivery internals.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Key EMR writes on object key + ETag and write to Bronze via overwrite-by-partition or Hudi/Iceberg-style upsert, so a duplicate trigger is a no-op.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 5 ===================== -->
+    <section class="stage" id="s5">
+      <div class="stage-head"><span class="stage-num">05</span><h2>EMR processing</h2></div>
+      <div class="stage-services"><span class="svc-chip">EMR clusters</span><span class="svc-chip">Spot</span><span class="svc-chip">EMRFS / S3A</span></div>
+      <p class="stage-intro">EMR's cost model runs on transient clusters and spot capacity; both trade reliability for price in ways that show up as latency spikes or lost shuffle data.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Transient cluster cold-start is a poor fit for SQS-triggered micro-batches</span><span class="issue-tag">EMR</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A file lands, SQS fires, and the first Spark step doesn't start for 3–10 minutes.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">EMR cluster boot (EC2 provisioning + bootstrap) inherently takes several minutes before any step can run.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">open-exam-prep.com: EMR Serverless &amp; Spot optimization guide.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Long-running clusters with step queuing (trading idle cost for latency), a warm node pool, or moving to EMR Serverless / EMR on EKS to remove provisioning time from the critical path.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Spot interruption mid-shuffle forces a costly stage recompute</span><span class="issue-tag">EMR</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A Spot core node holding active shuffle data is reclaimed via the standard 2-minute interruption notice, leaving the stage with no source to read shuffle output from.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Core nodes on Spot can hold the only copy of in-progress shuffle/HDFS data; losing that node mid-stage loses the data, not just the compute.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://medium.com/ias-tech-blog/emr-series-how-to-leverage-spot-instances-in-data-pipelines-on-aws-7c06cf0959d6" target="_blank" rel="noopener">"EMR Series: Leverage Spot Instances in Data Pipelines"</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Run only task nodes (never core/master) on Spot, diversify the instance pool with capacity-optimized allocation, and let EMRFS/S3 — not local HDFS — hold durable data.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">S3-as-filesystem has a measurable per-request latency tax vs HDFS</span><span class="issue-tag">EMR</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">The same iterative job runs noticeably slower reading from EMRFS/S3 than it would from local HDFS.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">EMRFS historically added consistency tracking because S3 offered only eventual consistency for non-PUT operations, and every read still pays per-request network latency that local disk doesn't.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">DZone: Amazon EMRFS vs HDFS; AWS EMRFS docs. Note: S3 now has strong read-after-write consistency, and EMR 7.10+ defaults to the S3A connector, making the legacy consistency-tracking layer largely moot.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Use HDFS only for transient shuffle/scratch space within a job; keep S3/EMRFS strictly for durable input/output, accepting per-request latency in exchange for not managing storage on transient clusters.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 6 ===================== -->
+    <section class="stage" id="s6">
+      <div class="stage-head"><span class="stage-num">06</span><h2>Bronze: small files, partitions, governance</h2></div>
+      <div class="stage-services"><span class="svc-chip">Parquet on S3</span><span class="svc-chip">Glue Data Catalog</span><span class="svc-chip">Lifecycle policies</span></div>
+      <p class="stage-intro">The domain/region/day partitioning scheme described is sound in principle — these are the specific ways it degrades once real volume and real latecomers hit it.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">File-open overhead dominates query time long before data volume does</span><span class="issue-tag">SMALL FILES</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">An Athena query against 582K small (~0.14MB) CloudTrail-style files took 40 seconds — not because of data volume, but file count.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Every file requires opening and parsing its Parquet footer before a single row is read — roughly 200ms of pure metadata overhead per file, independent of file size.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://aws.amazon.com/blogs/big-data/apache-iceberg-optimization-solving-the-small-files-problem-in-amazon-emr/" target="_blank" rel="noopener">AWS: Apache Iceberg optimization — solving the small files problem in EMR</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Iceberg's <code class="mono">rewrite_data_files</code> binpack compaction — one documented case compacted 2,500 files averaging 19.7KB into 5, cutting median query time from 3.6s to 0.43s.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Streaming micro-batches structurally create small files by design</span><span class="issue-tag">SMALL FILES</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Object count in Bronze keeps climbing even after the Firehose buffer settings look reasonable.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Frequent micro-batch flushes are the point of streaming, and naive Spark writes without explicit <code class="mono">repartition()</code>/<code class="mono">coalesce()</code> compound it further.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://hudi.apache.org/blog/2026/06/15/apache-hudi-at-metica/" target="_blank" rel="noopener">Apache Hudi blog — Metica case study</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Hudi's small-file handling routes new inserts into existing undersized file groups (under <code class="mono">hoodie.parquet.small.file.limit</code>, default 100MB) at write time — Metica documented a ~6x drop in object count (17K → 3K) using inline clustering.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Domain × region × day partitioning multiplies partition count past the point of benefit</span><span class="issue-tag">PARTITIONING</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Every combination of domain, region, and day becomes its own tiny partition, each holding well under the recommended file size.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Guidance targets ≥1GB per partition; a fixed daily grain applied uniformly across every domain/region combo ignores that some combos simply don't produce that much daily volume.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://eagleeyet.net/blog/cloud/avoiding-the-s3-partition-trap-smarter-strategies-for-structuring-your-data-lake/" target="_blank" rel="noopener">"Avoiding the S3 Partition Trap"</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Right-size partition grain per domain/region combination (e.g. collapse to weekly under ~500MB/day), and lean on compaction to merge small daily partitions.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Late-arriving data breaks the assumption that a day partition is closed</span><span class="issue-tag">PARTITIONING</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Data arriving after the processing window closes either misfiles into the wrong day, or forces rewriting an already-"closed" partition.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Plain day-based partitioning on plain Parquet has no concept of amending a closed partition without a full rewrite — common wherever CDC/streaming feeds a batch-style layout.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">General partitioning best-practice guidance (pipecode.ai and equivalents).</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Event-time partitioning with a watermark/grace window, and an upsert-capable table format (Hudi/Iceberg) that can amend a day partition without rewriting it wholesale.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">A new day partition hot-spots an S3 prefix and throws 503s</span><span class="issue-tag">PARTITIONING</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Writes to a brand-new day partition intermittently fail with <code class="mono">SlowDown</code> (HTTP 503) errors.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">S3 scales request rate per key-range prefix (baseline ~3,500 PUT / ~5,500–11,000 GET per prefix/sec); a previously-cold prefix suddenly taking load triggers throttling while S3 auto-scales that range in the background — this is scaling lag, not a hard quota.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html" target="_blank" rel="noopener">AWS: best practices for S3 performance</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Spread writes across multiple prefixes (hash/shard within the domain/region/day key) and implement SDK-level exponential backoff on 503s.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Lifecycle rules trigger surprise early-deletion charges</span><span class="issue-tag">LIFECYCLE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A lifecycle policy transitioning to Glacier on day 7 then expiring on day 30 generates charges for storage that was already "deleted."</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Glacier Flexible Retrieval has a 90-day minimum storage duration (Deep Archive: 180 days) — deleting before that minimum doesn't waive the charge. Objects under 128KB also never transition to Glacier at all, regardless of policy.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">kuryzhev.cloud: automating S3-to-Glacier tiering with lifecycle rules.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Align expiration thresholds with each storage class's minimum duration, and note that small Parquet files from the small-files problem will silently sit in Standard storage forever regardless of the policy — compaction, not lifecycle tuning, is the actual fix there.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">The Glue Catalog drifts from what's actually in S3</span><span class="issue-tag">CATALOG</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">New partitions written to S3 are invisible to Athena/Spark until something notices; <code class="mono">MSCK REPAIR TABLE</code> rescans the <em>entire</em> table prefix every run and gets slower — or times out — as Bronze grows.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">The catalog is a separate metadata store from S3 itself; nothing keeps them in sync automatically unless something registers each new partition explicitly.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://repost.aws/knowledge-center/athena-aws-glue-msck-repair-table" target="_blank" rel="noopener">AWS re:Post: resolve issues with MSCK REPAIR TABLE</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Event-driven partition registration (an S3-event Lambda calling <code class="mono">BatchCreatePartition</code> for just the new prefix), or Athena/Glue partition projection, which computes partitions from a template at query time with zero catalog lag.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Inconsistent naming silently breaks partition automation</span><span class="issue-tag">GOVERNANCE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A folder or column named slightly differently from the convention breaks automated partition discovery with no obvious error.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Partition projection, lifecycle rules, and crawlers all depend on exact, predictable key structure — case, delimiter, or field-order deviation isn't caught at write time.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">"Glue Partition Problems? Here's How I Fixed It" — field report on the same failure pattern.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Enforce naming/partition-key conventions through a shared, schema-validated writer library that generates paths programmatically, instead of trusting each job author to hand-code prefixes.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 7 ===================== -->
+    <section class="stage" id="s7">
+      <div class="stage-head"><span class="stage-num">07</span><h2>dbt at scale</h2></div>
+      <div class="stage-services"><span class="svc-chip">dbt-athena</span><span class="svc-chip">dbt-spark</span><span class="svc-chip">dbt-redshift</span></div>
+      <p class="stage-intro">dbt's incremental model and DAG-compile mechanics were built for warehouse-scale projects; stretched across hundreds of models on lakehouse-scale tables, both start to show their seams.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">The default MERGE strategy degrades sharply past ~100M rows</span><span class="issue-tag">DBT</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">An incremental model using the default <code class="mono">merge</code> strategy slows down sharply as a fact table grows, and dbt-Athena backfills on Iceberg are especially slow.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">MERGE must scan the full destination table (or wide partition ranges) to match rows for update/insert; Trino (Athena's engine) also doesn't preserve sort order through merges, so file layout degrades with every run.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Paradime's incremental-model performance guide; "dbt-Athena: Things to Consider" on Iceberg.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Switch to <code class="mono">delete+insert</code> or <code class="mono">insert_overwrite</code> scoped to specific partitions instead of a full-table merge; keep incremental batches small and frequent rather than large sporadic backfills.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">The DAG stops scaling linearly past a few hundred models</span><span class="issue-tag">DBT</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">One documented project went from ~70 to over 220 minutes of compile/run time after a routine dbt version bump, pushing CI past 4 hours.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Compile-time introspection and manifest parsing don't scale linearly with model count, and deep/poorly-layered DAGs multiply per-node transition overhead even when each model is individually fast.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">dbt-labs GitHub issues #1137, #15997, #16914; "dbt at Scale: When 3,000 Models Become the Problem."</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Split into multiple dbt projects/packages with clear ownership boundaries, raise <code class="mono">--threads</code> (8–16), and restructure the DAG to reduce chain depth — one documented "Taming the Monolith" case cut CI from 4+ hours to minutes.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Slim CI's state comparison silently rebuilds everything — or misses a breaking change</span><span class="issue-tag">DBT</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A column dropped in <code class="mono">dim_customers</code> passes CI cleanly but breaks <code class="mono">fct_orders</code> on the next full production run.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v"><code class="mono">state:modified</code> compares rendered model files against a stored manifest; a stale or missing production manifest, a materialization mismatch between CI and prod, or shared schemas across concurrent jobs all corrupt that comparison baseline.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">dbt Discourse: "How we sped up our CI runs by 10x using Slim CI"; Vertex Data Consulting on state-aware orchestration.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">A dedicated, compile-only scheduled job to regenerate a stable production manifest after every prod run, isolated CI schemas per job, and keeping <code class="mono">state/</code> separate from <code class="mono">target/</code> so parsing can't overwrite the baseline before comparison runs.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 8 ===================== -->
+    <section class="stage" id="s8">
+      <div class="stage-head"><span class="stage-num">08</span><h2>Silver/Gold &amp; SQL engines</h2></div>
+      <div class="stage-services"><span class="svc-chip">Athena</span><span class="svc-chip">Redshift</span><span class="svc-chip">Iceberg/Hudi</span></div>
+      <p class="stage-intro">This is where bronze-layer problems resurface as query-time cost and latency, plus a new set of concurrency limits from the serving engine itself.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Schema drift from bronze cascades through the whole downstream subtree</span><span class="issue-tag">SILVER/GOLD</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">An upstream source renames or drops a column; every dbt model referencing it fails with an unknown-identifier error, and the failure propagates downstream.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Plain Parquet-on-S3 bronze has no atomic schema versioning, so a producer-side change lands silently, and dbt has no contract at that boundary to catch it before compile/run.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">"The Silent Bottleneck in Data Engineering: Schema Drift"; Airbyte's guide to schema drift in ETL.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Move bronze onto a table format (Iceberg/Delta) with controlled schema evolution, enforce dbt contracts from silver onward, and detect drift at ingestion rather than at dbt run time.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Late-arriving and duplicate records quietly corrupt aggregates</span><span class="issue-tag">SILVER/GOLD</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Gold-layer metrics come out under-counted because records arrived after their day's aggregation already ran — and reprocessing to fix it re-inserts duplicates.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Day/domain/region partitioning assumes a closed window; at-least-once ingestion and late events both violate that assumption, and naive reruns insert rather than replace.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Databricks: handling late-arriving data in a streaming lakehouse; "Preventing Data Duplication in Distributed Pipelines."</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Upsert semantics keyed on business keys for any reprocessing, backfills scoped only to affected partitions, and periodic watermark-window reprocessing of late data rather than per-event.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">A business-logic change forces a brute-force scan of years of history</span><span class="issue-tag">SILVER/GOLD</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A new gold-layer rule (e.g. revised revenue recognition) requires rerunning transformations over years of bronze history, rescanning far more data than the change actually touches.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Full-refresh dbt models and non-pruned queries scan whatever the table contains; without snapshot/time-travel semantics there's no cheaper path than reprocessing everything.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">AWS Glue prescriptive guidance on reducing data scanned; dbt docs on incremental strategy.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Scope backfills to explicit partition ranges, prefer <code class="mono">insert_overwrite</code> over full-refresh, and use Iceberg snapshot/time-travel to recompute only the affected snapshots.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">dbt's parallel threads collide with BI traffic on Athena's query quota</span><span class="issue-tag">SQL ENGINE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">During a busy window, dbt runs and ad-hoc BI queries both start throwing <code class="mono">TooManyRequestsException</code>/<code class="mono">ThrottlingException</code>.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Athena enforces account-level concurrent-query and API-rate quotas; dbt's parallel threads plus independent BI traffic easily exceed the default.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v"><a href="https://repost.aws/knowledge-center/athena-resolve-service-limit-errors" target="_blank" rel="noopener">AWS re:Post: resolve Athena service limit/quota errors</a>.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Athena provisioned capacity or workgroup-level separation per workload, client-side retry/backoff, and quota increase requests for sustained high concurrency.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">The small-files problem reappears as query latency, not just storage bloat</span><span class="issue-tag">SQL ENGINE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A gold-layer Athena query that should take 10 seconds takes 10 minutes, despite the table being "partitioned."</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Frequent small incremental writes from streaming/dbt accumulate many sub-128MB files per partition; Athena's latency and billing are driven by file count and listing overhead as much as bytes scanned.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">AWS Storage Blog: optimizing cost and performance by compacting small objects.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Scheduled compaction (Glue/Spark/Iceberg) merging files to 128–256MB targets, and avoiding over-partitioning on high-cardinality columns in the first place.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Redshift concurrency scaling becomes an uncontrolled cost escape hatch</span><span class="issue-tag">SQL ENGINE</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A bad dashboard or batch spike triggers several transient clusters billed by the second, producing a surprise cost spike.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Default/Auto WLM routes any workload exceeding available slots into concurrency scaling with no workload-type isolation — BI, batch, and dbt jobs all draw from the same escape hatch.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">doit.com: "Why Your Amazon Redshift Concurrency Scaling Costs Keep Growing."</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Dedicated WLM queues per workload type, concurrency scaling reserved to specific queues only, and alerting on queue wait time (&gt;30s) before scaling cost balloons.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================== STAGE 9 ===================== -->
+    <section class="stage" id="s9">
+      <div class="stage-head"><span class="stage-num">09</span><h2>Downstream sync &amp; lakehouse ops</h2></div>
+      <div class="stage-services"><span class="svc-chip">RDS / DB2 export</span><span class="svc-chip">Glue Catalog at scale</span><span class="svc-chip">Cost &amp; lineage</span></div>
+      <p class="stage-intro">The problems at this end aren't about any single service — they're about what happens when six-plus independently-billed, independently-observed services have to look like one pipeline.</p>
+
+      <div class="issues">
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Exporting gold to RDS decouples refresh cadence from actual freshness</span><span class="issue-tag">DOWNSTREAM</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Downstream RDS consumers see stale data relative to the gold refresh because the export job lags behind.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Data skew at rest or runtime produces unevenly sized UNLOAD output files, slowing both the unload and the downstream load; batch export cadence is decoupled from gold's own refresh cadence.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">AWS Big Data Blog: ETL/ELT design patterns for lake house architecture using Redshift.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Tune UNLOAD parallelism/distribution keys to reduce skew, or skip the physical copy altogether via federated query against RDS/Aurora for read paths that don't need one.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Business logic gets duplicated between dbt and the downstream system</span><span class="issue-tag">DOWNSTREAM</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">The same business rule exists once in a dbt model and again in an RDS/DB2 stored procedure — and the two drift apart over time.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Federated queries against RDS run roughly 10–15s versus 30–50x faster native lakehouse queries, so teams re-derive logic locally in RDS purely for performance, not by design.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">AWS Big Data Blog federated-query performance comparison.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Centralize all derivation logic in dbt/gold, and treat downstream RDS as a pure physical replica — a straight copy, never a place logic gets reimplemented.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Partition count outgrows what the Glue Catalog can plan against efficiently</span><span class="issue-tag">LAKEHOUSE OPS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Query planning slows noticeably well before the catalog's hard partition cap, as Glue loads partition metadata for every query against a growing table.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">The practical scan-time cost of retrieving partition metadata grows with partition count long before the 10M-partition hard ceiling is anywhere close.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">AWS Big Data Blog: improve query performance using Glue partition indexes.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Enable Glue partition indexes, avoid partitioning on high-cardinality columns, and periodically consolidate historical partitions.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">No one can answer "what does this one table actually cost us"</span><span class="issue-tag">LAKEHOUSE OPS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">Finance asks for the cost of a single gold table; the true cost is spread across Firehose, Glue DPU-hours, EMR instance-hours, Athena per-TB-scanned charges, and S3 storage, with no per-table rollup.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Each AWS service bills independently with no native cross-service, per-table attribution — billing shows service totals, not which pipeline or table drove them.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">"Big Data on AWS Deep Dive: Architecture Blueprint and Cost Breakdown"; KloudVin on Athena/Glue partition cost.</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Per-team/per-workload Athena workgroups with tagged result buckets, plus custom cost attribution by joining Cost &amp; Usage Report tags against pipeline metadata.</span></div>
+          </div>
+        </details>
+
+        <details class="issue">
+          <summary><span class="issue-chevron"></span><span class="issue-title">Tracing a bad gold number back through nine hops takes hours</span><span class="issue-tag">LAKEHOUSE OPS</span></summary>
+          <div class="issue-body">
+            <div class="issue-row scenario"><span class="k">Scenario</span><span class="v">A gold number looks wrong; tracing it back through Firehose → Glue → bronze → dbt → export to RDS takes hours because no single tool sees the whole chain.</span></div>
+            <div class="issue-row why"><span class="k">Why</span><span class="v">Lineage is naturally fragmented across orchestrators, streaming platforms, and SQL engines that each only understand their own layer — column-level lineage across dbt and the engines underneath it is often missing entirely.</span></div>
+            <div class="issue-row evidence"><span class="k">Evidence</span><span class="v">Tiger Analytics: cross-platform data observability; "Why Log-Centric Monitoring Fails Data Pipelines."</span></div>
+            <div class="issue-row fix"><span class="k">Fix</span><span class="v">Adopt OpenLineage (dbt has native support) to unify lineage emission across ingestion, dbt, and orchestration into one queryable graph, plus freshness/volume anomaly monitoring at each stage boundary.</span></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <footer class="sources">
+      <h2>Primary sources</h2>
+      <div class="source-grid">
+        <a href="https://docs.molo17.com/gluesync/latest/agents/ibm-i-series-character-encoding-qa.html" target="_blank" rel="noopener">Gluesync — AS/400 character encoding Q&amp;A</a>
+        <a href="https://www.ibm.com/support/pages/incorrect-binary-data-returned-when-websphere-jdbc-adapter-performs-query-against-db2as400" target="_blank" rel="noopener">IBM — JDBC binary data vs DB2/AS400</a>
+        <a href="https://repost.aws/questions/QUzVdH1pmFQZaY5pHvM962ng/gluecontext-handling-java-io-charconversionexception-with-db2-driver" target="_blank" rel="noopener">AWS re:Post — Glue CharConversionException</a>
+        <a href="https://github.com/bruin-data/ingestr/pull/1361" target="_blank" rel="noopener">ingestr — native Db2-for-i support</a>
+        <a href="https://aws.amazon.com/blogs/big-data/how-to-access-and-analyze-on-premises-data-stores-using-aws-glue/" target="_blank" rel="noopener">AWS Big Data Blog — on-prem stores via Glue</a>
+        <a href="https://aws.amazon.com/premiumsupport/knowledge-center/glue-oom-java-heap-space-error/" target="_blank" rel="noopener">AWS — Glue OOM / Java heap space</a>
+        <a href="https://repost.aws/knowledge-center/dms-high-storage-consumption-postgresql" target="_blank" rel="noopener">AWS re:Post — DMS storage consumption on Postgres</a>
+        <a href="https://www.netdata.cloud/guides/postgres/postgres-autovacuum-blocked-by-long-transaction/" target="_blank" rel="noopener">netdata.cloud — autovacuum blocked by long transaction</a>
+        <a href="https://api-ceilings.github.io/theceiling/slack.html" target="_blank" rel="noopener">Slack API rate-limit tiers</a>
+        <a href="https://hookdeck.com/webhooks/slack/guide-duplicates-ordering-retries-timeouts" target="_blank" rel="noopener">Hookdeck — Slack webhooks in production</a>
+        <a href="https://repost.aws/knowledge-center/glue-reprocess-data-job-bookmarks-enabled" target="_blank" rel="noopener">AWS re:Post — Glue job bookmarks reprocessing</a>
+        <a href="https://aws.amazon.com/premiumsupport/knowledge-center/kinesis-small-files-s3/" target="_blank" rel="noopener">AWS — Firehose small S3 files</a>
+        <a href="https://repost.aws/knowledge-center/lambda-kinesis-firehose" target="_blank" rel="noopener">AWS re:Post — Lambda/Firehose integration issues</a>
+        <a href="https://dev.to/dineshgowtham/kinesis-data-firehose-is-not-a-silver-bullet-how-undocumented-partition-key-limits-broke-our-5f77" target="_blank" rel="noopener">DEV — Firehose partition-key limits postmortem</a>
+        <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html" target="_blank" rel="noopener">AWS — S3 event notification destinations</a>
+        <a href="https://www.hydrogen18.com/blog/aws-s3-event-notifications-probably-once.html" target="_blank" rel="noopener">"S3 event notifications: probably once"</a>
+        <a href="https://blog.hosni.me/2022/09/sqs-dead-letter-queues-and-visibility.html" target="_blank" rel="noopener">SQS DLQs and visibility timeout</a>
+        <a href="https://aws.amazon.com/sqs/faqs/" target="_blank" rel="noopener">Amazon SQS FAQs</a>
+        <a href="https://medium.com/ias-tech-blog/emr-series-how-to-leverage-spot-instances-in-data-pipelines-on-aws-7c06cf0959d6" target="_blank" rel="noopener">EMR series — Spot instances in data pipelines</a>
+        <a href="https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-fs.html" target="_blank" rel="noopener">AWS — EMRFS documentation</a>
+        <a href="https://aws.amazon.com/blogs/big-data/apache-iceberg-optimization-solving-the-small-files-problem-in-amazon-emr/" target="_blank" rel="noopener">AWS — Iceberg small-files optimization on EMR</a>
+        <a href="https://hudi.apache.org/blog/2026/06/15/apache-hudi-at-metica/" target="_blank" rel="noopener">Apache Hudi — Metica case study</a>
+        <a href="https://eagleeyet.net/blog/cloud/avoiding-the-s3-partition-trap-smarter-strategies-for-structuring-your-data-lake/" target="_blank" rel="noopener">Avoiding the S3 partition trap</a>
+        <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html" target="_blank" rel="noopener">AWS — optimizing S3 performance</a>
+        <a href="https://repost.aws/knowledge-center/athena-aws-glue-msck-repair-table" target="_blank" rel="noopener">AWS re:Post — MSCK REPAIR TABLE issues</a>
+        <a href="https://repost.aws/knowledge-center/athena-resolve-service-limit-errors" target="_blank" rel="noopener">AWS re:Post — Athena service-limit errors</a>
+        <a href="https://aws.amazon.com/blogs/big-data/improve-query-performance-using-aws-glue-partition-indexes/" target="_blank" rel="noopener">AWS — Glue partition indexes</a>
+      </div>
+      <p class="closing">Compiled from AWS documentation, AWS re:Post / knowledge-center articles, engineering blogs (Hookdeck, Hudi, DZone, Paradime, doit.com, Tiger Analytics), and public postmortems. Each fix listed is the one the cited source reports teams actually shipping — not a theoretical best practice.</p>
+    </footer>
+  </main>
+</div>
